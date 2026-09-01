@@ -28,17 +28,10 @@ const mixin = () => {
   return requestId ? { requestId } : {};
 };
 
-export const logger = pino(
-  transport
-    ? {
-        level: env.LOG_LEVEL || "info",
-        transport,
-        mixin,
-        redact: { paths: [...LOG_REDACT_PATHS], censor: "[REDACTED]" },
-      }
-    : {
-        level: env.LOG_LEVEL || "info",
-        mixin,
-        redact: { paths: [...LOG_REDACT_PATHS], censor: "[REDACTED]" },
-      },
-);
+export const loggerOptions = {
+  level: env.LOG_LEVEL || "info",
+  mixin,
+  redact: { paths: [...LOG_REDACT_PATHS], censor: "[REDACTED]" },
+};
+
+export const logger = pino(transport ? { ...loggerOptions, transport } : loggerOptions);
