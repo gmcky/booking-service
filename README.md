@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="https://em-content.zobj.net/source/apple/391/house_1f3e0.png" width="90" />
-</p>
-
 <h1 align="center">booking-service</h1>
 
 <p align="center">
@@ -13,6 +9,7 @@
   <a href="https://github.com/gmcky/booking-service/commits/main"><img src="https://img.shields.io/github/last-commit/gmcky/booking-service?style=flat" alt="Last Commit"></a>
   <img src="https://img.shields.io/badge/node-22-brightgreen?style=flat" alt="Node 22">
   <img src="https://img.shields.io/badge/typescript-5.9-blue?style=flat" alt="TypeScript">
+  <a href="https://github.com/gmcky/booking-service/actions/workflows/ci.yml"><img src="https://github.com/gmcky/booking-service/actions/workflows/ci.yml/badge.svg" alt="CI/CD"></a>
 </p>
 
 <p align="center">
