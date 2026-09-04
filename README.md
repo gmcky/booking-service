@@ -221,6 +221,8 @@ All endpoints under `/api/v1`. Auth via Bearer token (access) + HttpOnly cookie 
 
 ## Testing
 
+CI (`.github/workflows/ci.yml`) runs the server typecheck, format check, and unit tests on every push. Integration tests and the client test suite are not in CI; run them locally. The Playwright e2e suite is run manually (see `client/README.md`).
+
 ```bash
 # server
 pnpm test              # all tests
@@ -252,14 +254,33 @@ Workers and the API server run as separate containers from the same image. SSH k
 Copy `.env.example` to `.env`. Key variables:
 
 - `DATABASE_URL`: Postgres connection string
-- `REDIS_HOST`, `REDIS_PORT`: Redis for cache, queues, rate limiting
+- `DB_USER`, `DB_PASSWORD`, `DB_NAME`: Postgres container credentials (Docker)
+- `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`: Redis for cache, queues, rate limiting
 - `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`: signing keys
+- `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN`: token lifetimes (defaults `15m`, `7d`)
 - `GOOGLE_CLIENT_ID`: Google sign-in (OIDC audience check)
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`: Stripe API
-- `SMTP_*`: email sending
-- `S3_BUCKET`, `AWS_REGION`: image storage
+- `SMTP_*`, `EMAIL_FROM`: email sending
+- `CLIENT_URL`: frontend base URL used in email links
+- `CORS_ORIGIN`: allowed frontend origin
+- `S3_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`: image storage
+- `S3_ENDPOINT`, `S3_PUBLIC_URL`: S3-compatible storage (Cloudflare R2); leave empty for AWS S3
+- `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX_REQUESTS`: global read rate limit
+- `LOG_LEVEL`, `LOG_PRETTY_PRINT`: logging
+- `SWAGGER_ENABLED`: serve `/api-docs`
+- `SENTRY_DSN`: error monitoring (optional)
+- `DEMO_CLEANUP_ENABLED`, `DEMO_CLEANUP_CRON`: scheduled wipe of non-origin user data (demo only)
+- `GEOCODER_URL`, `GEOCODER_USER_AGENT`: Nominatim geocoding
+- `NODE_ENV`, `PORT`, `API_VERSION`: runtime basics
 
 Client env lives in `client/.env.local`: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`.
+
+## Known trade-offs
+
+- **Listing addresses are public.** `GET /properties/:id` returns the full street and house number without auth. Kept for the demo.
+- **Client route guards are UX only.** The `(app)` layout redirects anonymous users to `/login`. The API enforces authorization on every protected endpoint.
+- **Google-only accounts.** An account created through Google has no password. A password login attempt gets a 401 that tells the user to use the Google button.
+- **Registration reveals existing emails.** A duplicate email returns `409` and a new one returns `201`, so the status code shows whether an address is registered.
 
 ## License
 
