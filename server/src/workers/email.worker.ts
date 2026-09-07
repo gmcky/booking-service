@@ -12,6 +12,7 @@ import { logger } from "../shared/lib/logger.js";
 import { env } from "../config/env.js";
 import { prisma } from "../shared/lib/prisma.js";
 import { isSeedEmail } from "../shared/utils/seed-email.js";
+import { escapeHtml } from "../shared/utils/html-escape.js";
 import type {
   EmailJobData,
   EmailJobName,
@@ -106,8 +107,8 @@ async function sendPropertyCreatedHost(data: PropertyCreatedHostJob): Promise<vo
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.ownerFirstName},</p>
-      <p>Great news: your property <strong>${data.propertyTitle}</strong> has been published and is now visible to guests.</p>
+      <p>Hi ${escapeHtml(data.ownerFirstName)},</p>
+      <p>Great news: your property <strong>${escapeHtml(data.propertyTitle)}</strong> has been published and is now visible to guests.</p>
       <p style="color:#888;font-size:12px">Property ID: ${data.propertyId}</p>
       <p>If you have any questions, reply to this email.</p>
       <p>– The Booking Service team</p>
@@ -140,8 +141,8 @@ async function sendBookingCreatedGuest(data: BookingCreatedGuestJob): Promise<vo
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.guestFirstName},</p>
-      <p>Your booking for <strong>${data.propertyTitle}</strong> in ${data.propertyCity} has been received.</p>
+      <p>Hi ${escapeHtml(data.guestFirstName)},</p>
+      <p>Your booking for <strong>${escapeHtml(data.propertyTitle)}</strong> in ${escapeHtml(data.propertyCity)} has been received.</p>
       <table style="border-collapse:collapse">
         <tr><td style="padding:4px 12px 4px 0;color:#666">Check-in</td><td>${data.checkIn}</td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Check-out</td><td>${data.checkOut}</td></tr>
@@ -175,10 +176,10 @@ async function sendBookingCreatedHost(data: BookingCreatedHostJob): Promise<void
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.hostFirstName},</p>
-      <p>A guest booked your property <strong>${data.propertyTitle}</strong> in ${data.propertyCity}.</p>
+      <p>Hi ${escapeHtml(data.hostFirstName)},</p>
+      <p>A guest booked your property <strong>${escapeHtml(data.propertyTitle)}</strong> in ${escapeHtml(data.propertyCity)}.</p>
       <table style="border-collapse:collapse">
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Guest</td><td>${data.guestFirstName} ${data.guestLastName}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Guest</td><td>${escapeHtml(data.guestFirstName)} ${escapeHtml(data.guestLastName)}</td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Check-in</td><td>${data.checkIn}</td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Check-out</td><td>${data.checkOut}</td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Nights</td><td>${data.nights}</td></tr>
@@ -208,8 +209,8 @@ async function sendBookingCancelledGuest(data: BookingCancelledGuestJob): Promis
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.guestFirstName},</p>
-      <p>Your booking for <strong>${data.propertyTitle}</strong> has been cancelled.</p>
+      <p>Hi ${escapeHtml(data.guestFirstName)},</p>
+      <p>Your booking for <strong>${escapeHtml(data.propertyTitle)}</strong> has been cancelled.</p>
       <p>Original dates: ${data.checkIn} to ${data.checkOut}</p>
       <p style="color:#888;font-size:12px">Booking ID: ${data.bookingId}</p>
       <p>If this was unintentional, please create a new booking.</p>
@@ -237,9 +238,9 @@ async function sendBookingCancelledHost(data: BookingCancelledHostJob): Promise<
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.hostFirstName},</p>
-      <p>A booking for <strong>${data.propertyTitle}</strong> has been cancelled by the guest.</p>
-      <p>Guest: ${data.guestFirstName} ${data.guestLastName}</p>
+      <p>Hi ${escapeHtml(data.hostFirstName)},</p>
+      <p>A booking for <strong>${escapeHtml(data.propertyTitle)}</strong> has been cancelled by the guest.</p>
+      <p>Guest: ${escapeHtml(data.guestFirstName)} ${escapeHtml(data.guestLastName)}</p>
       <p>Dates: ${data.checkIn} to ${data.checkOut}</p>
       <p style="color:#888;font-size:12px">Booking ID: ${data.bookingId}</p>
       <p>The dates are now available for new bookings.</p>
@@ -265,10 +266,10 @@ async function sendReviewReceivedHost(data: ReviewReceivedHostJob): Promise<void
       "- The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.hostFirstName},</p>
-      <p>You received a new <strong>${data.rating}-star</strong> review for <strong>${data.propertyTitle}</strong>.</p>
-      <p>Guest: ${data.guestFirstName} ${data.guestLastName}</p>
-      ${data.comment ? `<p><strong>Comment:</strong> ${data.comment}</p>` : ""}
+      <p>Hi ${escapeHtml(data.hostFirstName)},</p>
+      <p>You received a new <strong>${data.rating}-star</strong> review for <strong>${escapeHtml(data.propertyTitle)}</strong>.</p>
+      <p>Guest: ${escapeHtml(data.guestFirstName)} ${escapeHtml(data.guestLastName)}</p>
+      ${data.comment ? `<p><strong>Comment:</strong> ${escapeHtml(data.comment)}</p>` : ""}
       <p style="color:#888;font-size:12px">Review ID: ${data.reviewId}</p>
       <p>- The Booking Service team</p>
     `,
@@ -293,13 +294,13 @@ async function sendReviewReportedAdmin(data: ReviewReportedAdminJob): Promise<vo
       "- The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.adminFirstName},</p>
+      <p>Hi ${escapeHtml(data.adminFirstName)},</p>
       <p>A review has been reported and needs moderation.</p>
       <table style="border-collapse:collapse">
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Property</td><td>${data.propertyTitle}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Property</td><td>${escapeHtml(data.propertyTitle)}</td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Review ID</td><td>${data.reviewId}</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Reported by</td><td>${data.reporterFullName} (${data.reporterEmail})</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Reason</td><td>${data.reason}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Reported by</td><td>${escapeHtml(data.reporterFullName)} (${escapeHtml(data.reporterEmail)})</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Reason</td><td>${escapeHtml(data.reason)}</td></tr>
       </table>
       <p>- The Booking Service team</p>
     `,
@@ -325,8 +326,8 @@ async function sendPaymentSuccessGuest(data: PaymentSuccessGuestJob): Promise<vo
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.guestFirstName},</p>
-      <p>We received your payment for <strong>${data.propertyTitle}</strong>.</p>
+      <p>Hi ${escapeHtml(data.guestFirstName)},</p>
+      <p>We received your payment for <strong>${escapeHtml(data.propertyTitle)}</strong>.</p>
       <table style="border-collapse:collapse">
         <tr><td style="padding:4px 12px 4px 0;color:#666">Amount paid</td><td><strong>${data.amountPaid.toFixed(2)} ${data.currency}</strong></td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Check-in</td><td>${data.checkIn}</td></tr>
@@ -358,10 +359,10 @@ async function sendPaymentSuccessHost(data: PaymentSuccessHostJob): Promise<void
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.hostFirstName},</p>
-      <p>Payment for booking <strong>${data.propertyTitle}</strong> has been confirmed.</p>
+      <p>Hi ${escapeHtml(data.hostFirstName)},</p>
+      <p>Payment for booking <strong>${escapeHtml(data.propertyTitle)}</strong> has been confirmed.</p>
       <table style="border-collapse:collapse">
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Guest</td><td>${data.guestFirstName} ${data.guestLastName}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Guest</td><td>${escapeHtml(data.guestFirstName)} ${escapeHtml(data.guestLastName)}</td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Amount</td><td><strong>${data.amountPaid.toFixed(2)} ${data.currency}</strong></td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Check-in</td><td>${data.checkIn}</td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Check-out</td><td>${data.checkOut}</td></tr>
@@ -395,14 +396,14 @@ async function sendRefundRequestedAdmin(data: RefundRequestedAdminJob): Promise<
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.adminFirstName},</p>
+      <p>Hi ${escapeHtml(data.adminFirstName)},</p>
       <p>A guest submitted a refund request.</p>
       <table style="border-collapse:collapse">
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Guest</td><td>${data.guestFullName} (${data.guestEmail})</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Property</td><td>${data.propertyTitle}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Guest</td><td>${escapeHtml(data.guestFullName)} (${escapeHtml(data.guestEmail)})</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Property</td><td>${escapeHtml(data.propertyTitle)}</td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Dates</td><td>${data.checkIn} to ${data.checkOut}</td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Requested refund</td><td><strong>${data.refundPercent}% (${data.refundAmount.toFixed(2)} USD)</strong></td></tr>
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Reason</td><td>${data.reason ?? "Not provided"}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Reason</td><td>${escapeHtml(data.reason ?? "Not provided")}</td></tr>
       </table>
       <p style="color:#888;font-size:12px">Booking ID: ${data.bookingId}<br/>Payment ID: ${data.paymentId}</p>
       <p>Please review and process this request in the admin panel.</p>
@@ -431,9 +432,9 @@ async function sendRefundProcessedGuest(data: RefundProcessedGuestJob): Promise<
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.guestFirstName},</p>
-      <p>Your refund request for <strong>${data.propertyTitle}</strong> was <strong>${decision}</strong>.</p>
-      ${data.reason ? `<p><strong>Reason:</strong> ${data.reason}</p>` : ""}
+      <p>Hi ${escapeHtml(data.guestFirstName)},</p>
+      <p>Your refund request for <strong>${escapeHtml(data.propertyTitle)}</strong> was <strong>${decision}</strong>.</p>
+      ${data.reason ? `<p><strong>Reason:</strong> ${escapeHtml(data.reason)}</p>` : ""}
       <p style="color:#888;font-size:12px">Booking ID: ${data.bookingId}<br/>Payment ID: ${data.paymentId}</p>
       <p>– The Booking Service team</p>
     `,
@@ -472,10 +473,10 @@ async function sendRefundProcessedHost(data: RefundProcessedHostJob): Promise<vo
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.hostFirstName},</p>
-      <p>The booking for <strong>${data.propertyTitle}</strong> has been cancelled after a refund was processed.</p>
+      <p>Hi ${escapeHtml(data.hostFirstName)},</p>
+      <p>The booking for <strong>${escapeHtml(data.propertyTitle)}</strong> has been cancelled after a refund was processed.</p>
       <table style="border-collapse:collapse">
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Guest</td><td>${data.guestFirstName} ${data.guestLastName}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Guest</td><td>${escapeHtml(data.guestFirstName)} ${escapeHtml(data.guestLastName)}</td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Dates</td><td>${data.checkIn} to ${data.checkOut}</td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Refund</td><td><strong>${data.refundedAmount.toFixed(2)} ${data.currency} (${data.refundPercent}%)</strong></td></tr>
       </table>
@@ -508,11 +509,11 @@ async function sendHostCancelRequestedGuest(data: HostCancelRequestedGuestJob): 
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.guestFirstName},</p>
-      <p>The host of <strong>${data.propertyTitle}</strong> has requested to cancel your booking.</p>
+      <p>Hi ${escapeHtml(data.guestFirstName)},</p>
+      <p>The host of <strong>${escapeHtml(data.propertyTitle)}</strong> has requested to cancel your booking.</p>
       <table style="border-collapse:collapse">
         <tr><td style="padding:4px 12px 4px 0;color:#666">Dates</td><td>${data.checkIn} to ${data.checkOut}</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Host's reason</td><td>${data.reason}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Host's reason</td><td>${escapeHtml(data.reason)}</td></tr>
       </table>
       <p>The request is under review by our team. If it is approved, you will be <strong>refunded in full</strong>. No action is needed from you.</p>
       <p style="color:#888;font-size:12px">Booking ID: ${data.bookingId}</p>
@@ -544,14 +545,14 @@ async function sendHostCancelRequestedAdmin(data: HostCancelRequestedAdminJob): 
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.adminFirstName},</p>
+      <p>Hi ${escapeHtml(data.adminFirstName)},</p>
       <p>A host has requested to cancel a confirmed booking. Approval issues a <strong>full refund</strong> to the guest.</p>
       <table style="border-collapse:collapse">
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Property</td><td>${data.propertyTitle}</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Host</td><td>${data.hostFullName}</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Guest</td><td>${data.guestFullName}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Property</td><td>${escapeHtml(data.propertyTitle)}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Host</td><td>${escapeHtml(data.hostFullName)}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Guest</td><td>${escapeHtml(data.guestFullName)}</td></tr>
         <tr><td style="padding:4px 12px 4px 0;color:#666">Dates</td><td>${data.checkIn} to ${data.checkOut}</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;color:#666">Reason</td><td>${data.reason}</td></tr>
+        <tr><td style="padding:4px 12px 4px 0;color:#666">Reason</td><td>${escapeHtml(data.reason)}</td></tr>
       </table>
       <p style="color:#888;font-size:12px">Request ID: ${data.requestId}<br/>Booking ID: ${data.bookingId}</p>
       <p>Review and approve or reject this request in the admin panel.</p>
@@ -581,8 +582,8 @@ async function sendHostCancelApprovedGuest(data: HostCancelApprovedGuestJob): Pr
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.guestFirstName},</p>
-      <p>Your booking for <strong>${data.propertyTitle}</strong> has been cancelled at the host's request.</p>
+      <p>Hi ${escapeHtml(data.guestFirstName)},</p>
+      <p>Your booking for <strong>${escapeHtml(data.propertyTitle)}</strong> has been cancelled at the host's request.</p>
       <p>A <strong>full refund of ${data.refundedAmount.toFixed(2)} ${data.currency}</strong> has been issued to your original payment method. It may take a few business days to appear.</p>
       <table style="border-collapse:collapse">
         <tr><td style="padding:4px 12px 4px 0;color:#666">Dates</td><td>${data.checkIn} to ${data.checkOut}</td></tr>
@@ -613,9 +614,9 @@ async function sendHostCancelRejectedHost(data: HostCancelRejectedHostJob): Prom
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.hostFirstName},</p>
-      <p>Your request to cancel the booking for <strong>${data.propertyTitle}</strong> was declined.</p>
-      ${data.reason ? `<p><strong>Reason:</strong> ${data.reason}</p>` : ""}
+      <p>Hi ${escapeHtml(data.hostFirstName)},</p>
+      <p>Your request to cancel the booking for <strong>${escapeHtml(data.propertyTitle)}</strong> was declined.</p>
+      ${data.reason ? `<p><strong>Reason:</strong> ${escapeHtml(data.reason)}</p>` : ""}
       <p>Dates: ${data.checkIn} to ${data.checkOut}</p>
       <p>The booking remains active. Contact support if you need help.</p>
       <p style="color:#888;font-size:12px">Booking ID: ${data.bookingId}</p>
@@ -644,8 +645,8 @@ async function sendBookingDatesTakenGuest(data: BookingDatesTakenGuestJob): Prom
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.guestFirstName},</p>
-      <p>Another guest completed payment for <strong>${data.propertyTitle}</strong> just before you, so your booking could not be confirmed.</p>
+      <p>Hi ${escapeHtml(data.guestFirstName)},</p>
+      <p>Another guest completed payment for <strong>${escapeHtml(data.propertyTitle)}</strong> just before you, so your booking could not be confirmed.</p>
       <table style="border-collapse:collapse">
         <tr><td style="padding:4px 12px 4px 0;color:#666">Dates</td><td>${data.checkIn} to ${data.checkOut}</td></tr>
       </table>
@@ -682,8 +683,8 @@ async function sendHostDeclinedGuest(data: HostDeclinedGuestJob): Promise<void> 
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.guestFirstName},</p>
-      <p>The host was unable to accept your reservation request for <strong>${data.propertyTitle}</strong>.</p>
+      <p>Hi ${escapeHtml(data.guestFirstName)},</p>
+      <p>The host was unable to accept your reservation request for <strong>${escapeHtml(data.propertyTitle)}</strong>.</p>
       <table style="border-collapse:collapse">
         <tr><td style="padding:4px 12px 4px 0;color:#666">Dates</td><td>${data.checkIn} to ${data.checkOut}</td></tr>
       </table>
@@ -714,7 +715,7 @@ async function sendEmailChangeOtp(data: EmailChangeOtpJob): Promise<void> {
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.firstName},</p>
+      <p>Hi ${escapeHtml(data.firstName)},</p>
       <p>You requested to change your account email to this address.</p>
       <p style="font-size:28px;font-weight:bold;letter-spacing:6px;text-align:center;padding:16px 0">${data.otp}</p>
       <p style="color:#888;font-size:12px;text-align:center">Expires in ${data.expiresInMinutes} minutes</p>
@@ -742,8 +743,8 @@ async function sendEmailChangedNotification(data: EmailChangedNotificationJob): 
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.firstName},</p>
-      <p>The email address on your Booking Service account was successfully changed to: <strong>${data.newEmail}</strong></p>
+      <p>Hi ${escapeHtml(data.firstName)},</p>
+      <p>The email address on your Booking Service account was successfully changed to: <strong>${escapeHtml(data.newEmail)}</strong></p>
       <p>If you made this change, no further action is needed.</p>
       <p style="color:#c0392b"><strong>If you did NOT request this change, your account may be compromised. Please contact our support team immediately.</strong></p>
       <p>– The Booking Service team</p>
@@ -770,7 +771,7 @@ async function sendPasswordChangedNotification(
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.firstName},</p>
+      <p>Hi ${escapeHtml(data.firstName)},</p>
       <p>Your Booking Service account password was changed successfully.</p>
       <p style="color:#666">Changed at: ${data.changedAtIso}</p>
       <p>If you made this change, no further action is needed.</p>
@@ -796,7 +797,7 @@ async function sendAccountDeletedNotification(data: AccountDeletedNotificationJo
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.firstName},</p>
+      <p>Hi ${escapeHtml(data.firstName)},</p>
       <p>Your Booking Service account has been deleted.</p>
       <p style="color:#666">Deleted at: ${data.deletedAtIso}</p>
       <p style="color:#c0392b"><strong>If you did not initiate this action, please contact support immediately.</strong></p>
@@ -824,7 +825,7 @@ async function sendVerifyEmail(data: VerifyEmailJob): Promise<void> {
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.firstName},</p>
+      <p>Hi ${escapeHtml(data.firstName)},</p>
       <p>Please verify your email address to finish setting up your account.</p>
       <p><a href="${data.verifyUrl}" style="display:inline-block;padding:10px 20px;background:#111;color:#fff;text-decoration:none;border-radius:6px">Verify email</a></p>
       <p style="color:#888;font-size:12px">Or copy this link into your browser: ${data.verifyUrl}</p>
@@ -854,7 +855,7 @@ async function sendPasswordResetEmail(data: PasswordResetJob): Promise<void> {
       "– The Booking Service team",
     ].join("\n"),
     html: `
-      <p>Hi ${data.firstName},</p>
+      <p>Hi ${escapeHtml(data.firstName)},</p>
       <p>We received a request to reset your password.</p>
       <p><a href="${data.resetUrl}" style="display:inline-block;padding:10px 20px;background:#111;color:#fff;text-decoration:none;border-radius:6px">Reset password</a></p>
       <p style="color:#888;font-size:12px">Or copy this link into your browser: ${data.resetUrl}</p>
