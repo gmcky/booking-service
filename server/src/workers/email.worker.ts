@@ -865,7 +865,9 @@ async function sendPasswordResetEmail(data: PasswordResetJob): Promise<void> {
   });
 }
 
-async function processEmail(job: Job<EmailJobData["data"], void, EmailJobName>): Promise<void> {
+export async function processEmail(
+  job: Job<EmailJobData["data"], void, EmailJobName>,
+): Promise<void> {
   logger.info({ jobId: job.id, name: job.name }, "Processing email job");
 
   switch (job.name) {
