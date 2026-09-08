@@ -20,6 +20,7 @@ import { useAuthStore } from "@/lib/auth/store";
 import { endpoints } from "@/lib/api/endpoints";
 import { safeReturnTo } from "@/lib/utils/return-to";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
+import { DEMO_USER_EMAIL, DEMO_USER_PASSWORD } from "@/lib/auth/demo";
 
 export function LoginForm() {
   const router = useRouter();
@@ -39,6 +40,12 @@ export function LoginForm() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Login failed");
     }
+  }
+
+  function signInAsDemo() {
+    form.setValue("email", DEMO_USER_EMAIL);
+    form.setValue("password", DEMO_USER_PASSWORD);
+    void form.handleSubmit(onSubmit)();
   }
 
   return (
@@ -80,6 +87,15 @@ export function LoginForm() {
         />
         <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
           {form.formState.isSubmitting ? "Signing in…" : "Sign in"}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full"
+          disabled={form.formState.isSubmitting}
+          onClick={signInAsDemo}
+        >
+          Use demo account
         </Button>
 
         <div className="relative">
