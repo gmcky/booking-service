@@ -1,7 +1,5 @@
 import type { MetadataRoute } from "next";
-
-// Duplicated in robots.ts and layout.tsx metadataBase; no shared config exists yet.
-const SITE_URL = "https://booking.gmcky.dev";
+import { SITE_URL } from "@/lib/site";
 
 const PUBLIC_ROUTES = [
   "",

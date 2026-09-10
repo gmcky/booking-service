@@ -1,7 +1,5 @@
 import type { MetadataRoute } from "next";
-
-// Duplicated in sitemap.ts and layout.tsx metadataBase; no shared config exists yet.
-const SITE_URL = "https://booking.gmcky.dev";
+import { SITE_URL } from "@/lib/site";
 
 // Signed-in areas live under the (app) route group; their URLs are listed here
 // because route groups don't appear in the path.

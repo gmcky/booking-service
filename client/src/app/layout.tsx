@@ -4,6 +4,7 @@ import "./globals.css";
 import { Providers } from "@/providers/Providers";
 import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { VerifyEmailBanner } from "@/components/auth/verify-email-banner";
+import { SITE_URL } from "@/lib/site";
 
 const manrope = Manrope({
   variable: "--font-manrope",
@@ -17,7 +18,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   // Relative OG/Twitter image URLs resolve against this; without it Next warns and emits localhost URLs.
-  metadataBase: new URL("https://booking.gmcky.dev"),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "GMCK Booking",
     template: "%s · GMCK Booking",
