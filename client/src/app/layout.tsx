@@ -16,6 +16,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  // Relative OG/Twitter image URLs resolve against this; without it Next warns and emits localhost URLs.
+  metadataBase: new URL("https://booking.gmcky.dev"),
   title: {
     default: "GMCK Booking",
     template: "%s · GMCK Booking",
@@ -25,6 +27,11 @@ export const metadata: Metadata = {
     title: "GMCK Booking",
     description: "Find and book unique places to stay",
     type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "GMCK Booking",
+    description: "Find and book unique places to stay",
   },
 };
 
