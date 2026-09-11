@@ -19,7 +19,15 @@ function renderWithClient(ui: React.ReactElement) {
 }
 
 describe("PropertyForm", () => {
-  beforeEach(() => vi.clearAllMocks());
+  // The default userEvent delay schedules a macrotask per keystroke; each
+  // keystroke re-renders the whole form, so under parallel CPU load the
+  // typing-heavy tests overran the 5 s budget. Without the delay the
+  // interaction is still async, just not paced by timers.
+  let user: ReturnType<typeof userEvent.setup>;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    user = userEvent.setup({ delay: null });
+  });
 
   it("create mode renders empty fields; invalid submit shows errors and does not call onSubmit", async () => {
     const onSubmit = vi.fn();
@@ -38,7 +46,7 @@ describe("PropertyForm", () => {
     expect(screen.getByLabelText("City")).toHaveValue("");
     expect(screen.getByLabelText("Country")).toHaveValue("");
 
-    await userEvent.click(screen.getByRole("button", { name: /publish listing/i }));
+    await user.click(screen.getByRole("button", { name: /publish listing/i }));
 
     await waitFor(() => {
       expect(screen.getByText("Title must be at least 5 characters.")).toBeInTheDocument();
@@ -65,19 +73,19 @@ describe("PropertyForm", () => {
       />,
     );
 
-    await userEvent.type(screen.getByLabelText("Title"), "Pine Ridge Cabin");
-    await userEvent.type(
+    await user.type(screen.getByLabelText("Title"), "Pine Ridge Cabin");
+    await user.type(
       screen.getByLabelText("Description"),
       "A cozy cabin in the woods with a view.",
     );
-    await userEvent.type(screen.getByLabelText("Street"), "Lakeshore Dr");
-    await userEvent.type(screen.getByLabelText("House no."), "1240");
-    await userEvent.type(screen.getByLabelText("City"), "South Lake Tahoe");
-    await userEvent.type(screen.getByLabelText("Country"), "United States");
-    await userEvent.type(screen.getByLabelText("Max guests"), "6");
-    await userEvent.type(screen.getByLabelText("Price / night"), "248");
+    await user.type(screen.getByLabelText("Street"), "Lakeshore Dr");
+    await user.type(screen.getByLabelText("House no."), "1240");
+    await user.type(screen.getByLabelText("City"), "South Lake Tahoe");
+    await user.type(screen.getByLabelText("Country"), "United States");
+    await user.type(screen.getByLabelText("Max guests"), "6");
+    await user.type(screen.getByLabelText("Price / night"), "248");
 
-    await userEvent.click(screen.getByRole("button", { name: /publish listing/i }));
+    await user.click(screen.getByRole("button", { name: /publish listing/i }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit).toHaveBeenCalledWith({
@@ -182,9 +190,9 @@ describe("PropertyForm", () => {
       />,
     );
 
-    await userEvent.clear(screen.getByLabelText("Check-in after"));
-    await userEvent.clear(screen.getByLabelText("Checkout before"));
-    await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    await user.clear(screen.getByLabelText("Check-in after"));
+    await user.clear(screen.getByLabelText("Checkout before"));
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
@@ -226,11 +234,11 @@ describe("PropertyForm", () => {
 
     // Stale house number from before the pick must be cleared by the pick —
     // otherwise it silently mismatches the pinned coordinates.
-    await userEvent.type(screen.getByLabelText("House no."), "7");
+    await user.type(screen.getByLabelText("House no."), "7");
 
-    await userEvent.type(screen.getByLabelText("Street"), "Хрещатик");
+    await user.type(screen.getByLabelText("Street"), "Хрещатик");
     const option = await screen.findByText("Хрещатик, Печерськ, Київ, Україна");
-    await userEvent.click(option);
+    await user.click(option);
 
     // Visible fields carry the local names the host recognizes…
     expect(screen.getByLabelText("Street")).toHaveValue("Хрещатик");
@@ -239,14 +247,14 @@ describe("PropertyForm", () => {
     expect(screen.getByLabelText("City")).toHaveValue("Київ");
     expect(screen.getByLabelText("Country")).toHaveValue("Україна");
 
-    await userEvent.type(screen.getByLabelText("Title"), "Kyiv Center Flat");
-    await userEvent.type(
+    await user.type(screen.getByLabelText("Title"), "Kyiv Center Flat");
+    await user.type(
       screen.getByLabelText("Description"),
       "A bright flat right on the main street.",
     );
-    await userEvent.type(screen.getByLabelText("Max guests"), "2");
-    await userEvent.type(screen.getByLabelText("Price / night"), "90");
-    await userEvent.click(screen.getByRole("button", { name: /publish listing/i }));
+    await user.type(screen.getByLabelText("Max guests"), "2");
+    await user.type(screen.getByLabelText("Price / night"), "90");
+    await user.click(screen.getByRole("button", { name: /publish listing/i }));
 
     // …while the submitted values are the English canonical plus the pin.
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
@@ -286,19 +294,19 @@ describe("PropertyForm", () => {
       />,
     );
 
-    await userEvent.type(screen.getByLabelText("Street"), "Хрещатик");
-    await userEvent.click(await screen.findByText("Хрещатик, Київ, Україна"));
+    await user.type(screen.getByLabelText("Street"), "Хрещатик");
+    await user.click(await screen.findByText("Хрещатик, Київ, Україна"));
     // The everyday flow: street-level suggestion, then the house number.
-    await userEvent.type(screen.getByLabelText("House no."), "22");
+    await user.type(screen.getByLabelText("House no."), "22");
 
-    await userEvent.type(screen.getByLabelText("Title"), "Kyiv Center Flat");
-    await userEvent.type(
+    await user.type(screen.getByLabelText("Title"), "Kyiv Center Flat");
+    await user.type(
       screen.getByLabelText("Description"),
       "A bright flat right on the main street.",
     );
-    await userEvent.type(screen.getByLabelText("Max guests"), "2");
-    await userEvent.type(screen.getByLabelText("Price / night"), "90");
-    await userEvent.click(screen.getByRole("button", { name: /publish listing/i }));
+    await user.type(screen.getByLabelText("Max guests"), "2");
+    await user.type(screen.getByLabelText("Price / night"), "90");
+    await user.click(screen.getByRole("button", { name: /publish listing/i }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
@@ -338,18 +346,18 @@ describe("PropertyForm", () => {
       />,
     );
 
-    await userEvent.type(screen.getByLabelText("Street"), "Хрещатик");
-    await userEvent.click(await screen.findByText("Khreshchatyk Street, Kyiv, Ukraine"));
-    await userEvent.type(screen.getByLabelText("Street"), " edited");
+    await user.type(screen.getByLabelText("Street"), "Хрещатик");
+    await user.click(await screen.findByText("Khreshchatyk Street, Kyiv, Ukraine"));
+    await user.type(screen.getByLabelText("Street"), " edited");
 
-    await userEvent.type(screen.getByLabelText("Title"), "Kyiv Center Flat");
-    await userEvent.type(
+    await user.type(screen.getByLabelText("Title"), "Kyiv Center Flat");
+    await user.type(
       screen.getByLabelText("Description"),
       "A bright flat right on the main street.",
     );
-    await userEvent.type(screen.getByLabelText("Max guests"), "2");
-    await userEvent.type(screen.getByLabelText("Price / night"), "90");
-    await userEvent.click(screen.getByRole("button", { name: /publish listing/i }));
+    await user.type(screen.getByLabelText("Max guests"), "2");
+    await user.type(screen.getByLabelText("Price / night"), "90");
+    await user.click(screen.getByRole("button", { name: /publish listing/i }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ latitude: null, longitude: null });
@@ -381,14 +389,14 @@ describe("PropertyForm", () => {
     );
 
     // Country: static ISO list, no API involved.
-    await userEvent.type(screen.getByLabelText("Country"), "Ukr");
-    await userEvent.click(await screen.findByText("Ukraine"));
+    await user.type(screen.getByLabelText("Country"), "Ukr");
+    await user.click(await screen.findByText("Ukraine"));
     expect(screen.getByLabelText("Country")).toHaveValue("Ukraine");
     expect(propertyApi.suggestAddresses).not.toHaveBeenCalled();
 
     // City: global provider, scoped to the picked country.
-    await userEvent.type(screen.getByLabelText("City"), "Kyi");
-    await userEvent.click(await screen.findByText("Kyiv, Ukraine"));
+    await user.type(screen.getByLabelText("City"), "Kyi");
+    await user.click(await screen.findByText("Kyiv, Ukraine"));
     expect(screen.getByLabelText("City")).toHaveValue("Kyiv");
     expect(propertyApi.suggestAddresses).toHaveBeenCalledWith("Kyi", {
       kind: "city",
@@ -434,13 +442,13 @@ describe("PropertyForm", () => {
       />,
     );
 
-    await userEvent.type(screen.getByLabelText("Street"), "Ринок");
-    await userEvent.click(await screen.findByText("Rynok Square 24, Lviv, Ukraine"));
+    await user.type(screen.getByLabelText("Street"), "Ринок");
+    await user.click(await screen.findByText("Rynok Square 24, Lviv, Ukraine"));
     expect(screen.getByLabelText("House no.")).toHaveValue("24");
 
-    await userEvent.clear(screen.getByLabelText("City"));
-    await userEvent.type(screen.getByLabelText("City"), "Kyi");
-    await userEvent.click(await screen.findByText("Kyiv, Ukraine"));
+    await user.clear(screen.getByLabelText("City"));
+    await user.type(screen.getByLabelText("City"), "Kyi");
+    await user.click(await screen.findByText("Kyiv, Ukraine"));
 
     // Street block belonged to Lviv — it must not survive the city switch.
     expect(screen.getByLabelText("Street")).toHaveValue("");
@@ -470,7 +478,7 @@ describe("PropertyForm", () => {
 
     const file = new File(["binary"], "photo.jpg", { type: "image/jpeg" });
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
-    await userEvent.upload(fileInput, file);
+    await user.upload(fileInput, file);
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Remove photo" })).toBeInTheDocument();
