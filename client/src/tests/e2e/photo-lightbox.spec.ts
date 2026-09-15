@@ -46,11 +46,13 @@ async function mockApi(page: Page) {
   await page.route("**/_next/image**", (route) =>
     route.fulfill({ status: 200, contentType: "image/jpeg", body: PHOTO }),
   );
-  await page.route(`**/api/v1/properties/${PROPERTY_ID}`, (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(property) }),
-  );
+  // Playwright matches the most recently registered route first, so the
+  // catch-all must come before the specific property route.
   await page.route("**/api/v1/**", (route) =>
     route.fulfill({ status: 404, contentType: "application/json", body: '{"message":"not mocked"}' }),
+  );
+  await page.route(`**/api/v1/properties/${PROPERTY_ID}`, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(property) }),
   );
 }
 
