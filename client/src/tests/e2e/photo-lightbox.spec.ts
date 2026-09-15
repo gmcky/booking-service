@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 
@@ -7,7 +6,13 @@ import { test, expect, type Page } from "@playwright/test";
 const SHOT_DIR = process.env.E2E_SHOT_DIR;
 const PROPERTY_ID = "prop-e2e-lightbox";
 const PHOTO_COUNT = 6;
-const PHOTO = readFileSync(path.join(__dirname, "fixtures", "test-photo.jpg"));
+// Real tracked screenshots stand in for listing photos, so the lightbox shows
+// something a reviewer can judge (a flat placeholder proves nothing).
+// Not the listing or home screenshots: those look like the page behind the
+// lightbox, so a screenshot could not prove the page is covered.
+const PHOTO_FILES = ["browse-map.webp", "mobile-home.webp"].map((name) =>
+  path.join(__dirname, "../../../../docs/screenshots", name),
+);
 
 const property = {
   id: PROPERTY_ID,
@@ -41,11 +46,17 @@ const property = {
 };
 
 async function mockApi(page: Page) {
-  // next/image fetches photos through the app server; serve the fixture for
-  // every one so the lightbox has a real image to show.
-  await page.route("**/_next/image**", (route) =>
-    route.fulfill({ status: 200, contentType: "image/jpeg", body: PHOTO }),
-  );
+  // next/image fetches photos through the app server. Pick a real file per
+  // photo number so flipping through the lightbox shows different pictures.
+  await page.route("**/_next/image**", (route) => {
+    const source = new URL(route.request().url()).searchParams.get("url") ?? "";
+    const n = Number(/photo-lightbox-(\d+)/.exec(source)?.[1] ?? 1);
+    return route.fulfill({
+      status: 200,
+      contentType: "image/webp",
+      path: PHOTO_FILES[(n - 1) % PHOTO_FILES.length],
+    });
+  });
   // Playwright matches the most recently registered route first, so the
   // catch-all must come before the specific property route.
   await page.route("**/api/v1/**", (route) =>
@@ -57,7 +68,16 @@ async function mockApi(page: Page) {
 }
 
 async function shot(page: Page, name: string) {
-  if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, name) });
+  if (!SHOT_DIR) return;
+  // A screenshot taken mid-fade shows the photo ghosted over the page.
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector("[role=dialog]")
+        ?.getAnimations({ subtree: true })
+        .every((a) => a.playState !== "running") ?? true,
+  );
+  await page.screenshot({ path: path.join(SHOT_DIR, name) });
 }
 
 function counter(page: Page, text: string) {
@@ -137,14 +157,17 @@ test.describe("photo lightbox, mobile 390x844 touch", () => {
     await expect(counter(page, `1 / ${PHOTO_COUNT}`)).toBeVisible();
     await shot(page, "mobile-lightbox-1.png");
 
-    await swipe(page, 300, 100);
-    await expect(counter(page, `2 / ${PHOTO_COUNT}`)).toBeVisible();
-
-    await swipe(page, 100, 300);
-    await expect(counter(page, `1 / ${PHOTO_COUNT}`)).toBeVisible();
-
+    // The tap runs before the swipes: a swipe leaves the touch-pan-y container
+    // in a fling, and Chrome spends the next tap stopping that fling instead
+    // of clicking the button.
     await page.getByRole("button", { name: "Next photo" }).tap();
     await expect(counter(page, `2 / ${PHOTO_COUNT}`)).toBeVisible();
     await shot(page, "mobile-lightbox-2.png");
+
+    await swipe(page, 300, 100);
+    await expect(counter(page, `3 / ${PHOTO_COUNT}`)).toBeVisible();
+
+    await swipe(page, 100, 300);
+    await expect(counter(page, `2 / ${PHOTO_COUNT}`)).toBeVisible();
   });
 });
