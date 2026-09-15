@@ -84,6 +84,21 @@ function counter(page: Page, text: string) {
   return page.getByText(text, { exact: true });
 }
 
+// Visible photo n is matched by alt; the hidden neighbour that warms it by src.
+function photoDecoded(page: Page, n: number, neighbour = false) {
+  return page.evaluate(
+    ({ n, neighbour }) => {
+      const selector = neighbour
+        ? `[role=dialog] img[src*="photo-lightbox-${n}"]`
+        : `[role=dialog] img[alt$="photo ${n}"]`;
+      return [...document.querySelectorAll<HTMLImageElement>(selector)].some(
+        (img) => img.complete && img.naturalWidth > 0,
+      );
+    },
+    { n, neighbour },
+  );
+}
+
 async function openDetail(page: Page) {
   await mockApi(page);
   await page.goto(`/properties/${PROPERTY_ID}`);
@@ -106,8 +121,11 @@ test.describe("photo lightbox, desktop 1360x900", () => {
     await expect(counter(page, `2 / ${PHOTO_COUNT}`)).toBeVisible();
     await shot(page, "desktop-lightbox-2.png");
 
+    // Photo 3 is warmed while photo 2 shows, so the flip must find it decoded.
+    await expect.poll(() => photoDecoded(page, 3, true)).toBe(true);
     await page.keyboard.press("ArrowRight");
     await expect(counter(page, `3 / ${PHOTO_COUNT}`)).toBeVisible();
+    expect(await photoDecoded(page, 3)).toBe(true);
     await page.keyboard.press("ArrowLeft");
     await expect(counter(page, `2 / ${PHOTO_COUNT}`)).toBeVisible();
 

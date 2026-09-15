@@ -52,17 +52,6 @@ export function PhotoLightbox({
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [open, go]);
 
-  // Neighbours are decoded before the visitor reaches them, so a flip shows
-  // the photo instead of a blank frame while it downloads.
-  React.useEffect(() => {
-    if (!open) return;
-    for (const neighbour of [images[index - 1], images[index + 1]]) {
-      if (!neighbour) continue;
-      const preload = new window.Image();
-      preload.src = photoUrl(neighbour);
-    }
-  }, [open, index, images]);
-
   // Mouse drags are not swipes: a click-drag selects text and would flip the
   // photo under the cursor, so only touch and pen gestures count.
   const swipeRef = React.useRef<{ pointerId: number; x: number } | null>(null);
@@ -109,6 +98,22 @@ export function PhotoLightbox({
               className="object-contain"
             />
           </div>
+
+          {/* Rendered hidden rather than preloaded with `new Image()`: that fetches
+              the original, while a flip requests the optimized /_next/image URL. */}
+          {[index - 1, index + 1]
+            .filter((i) => i >= 0 && i < count)
+            .map((i) => (
+              <Image
+                key={i}
+                src={photoUrl(images[i])}
+                alt=""
+                fill
+                sizes="100vw"
+                loading="eager"
+                className="hidden"
+              />
+            ))}
 
           {hasPrev ? (
             <Button
