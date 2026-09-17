@@ -145,7 +145,10 @@ test.describe("photo lightbox, desktop 1360x900", () => {
   test("the last photo hides the next button", async ({ page }) => {
     await openDetail(page);
     await page.getByRole("button", { name: "Show all photos" }).click();
-    for (let i = 1; i < PHOTO_COUNT; i++) await page.keyboard.press("ArrowRight");
+    for (let i = 2; i <= PHOTO_COUNT; i++) {
+      await page.keyboard.press("ArrowRight");
+      await expect(counter(page, `${i} / ${PHOTO_COUNT}`)).toBeVisible();
+    }
 
     await expect(counter(page, `${PHOTO_COUNT} / ${PHOTO_COUNT}`)).toBeVisible();
     await expect(page.getByRole("button", { name: "Next photo" })).toHaveCount(0);
@@ -175,9 +178,7 @@ test.describe("photo lightbox, mobile 390x844 touch", () => {
     await expect(counter(page, `1 / ${PHOTO_COUNT}`)).toBeVisible();
     await shot(page, "mobile-lightbox-1.png");
 
-    // The tap runs before the swipes: a swipe leaves the touch-pan-y container
-    // in a fling, and Chrome spends the next tap stopping that fling instead
-    // of clicking the button.
+    // Tap before swiping: a swipe leaves a fling that makes the next tap stop instead of click.
     await page.getByRole("button", { name: "Next photo" }).tap();
     await expect(counter(page, `2 / ${PHOTO_COUNT}`)).toBeVisible();
     await shot(page, "mobile-lightbox-2.png");
