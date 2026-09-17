@@ -29,16 +29,24 @@ export function PhotoLightbox({
   onOpenChange: (open: boolean) => void;
 }) {
   const count = images.length;
-  const hasPrev = index > 0;
-  const hasNext = index < count - 1;
+  // The list can shrink while the lightbox is open (a refetch after a photo was
+  // removed), so the caller's index may point past the end.
+  const current = Math.max(0, Math.min(index, count - 1));
+  const hasPrev = current > 0;
+  const hasNext = current < count - 1;
 
-  const go = React.useCallback(
-    (delta: number) => {
-      const next = index + delta;
-      if (next >= 0 && next < count) onIndexChange(next);
-    },
-    [index, count, onIndexChange],
-  );
+  // Read through a ref so the key listener is attached once per open and a held
+  // arrow key never acts on an index that has already moved on.
+  const latest = React.useRef({ current, count, onIndexChange });
+  React.useEffect(() => {
+    latest.current = { current, count, onIndexChange };
+  });
+
+  const go = React.useCallback((delta: number) => {
+    const state = latest.current;
+    const next = state.current + delta;
+    if (next >= 0 && next < state.count) state.onIndexChange(next);
+  }, []);
 
   React.useEffect(() => {
     if (!open) return;
@@ -54,14 +62,16 @@ export function PhotoLightbox({
 
   // Mouse drags are not swipes: a click-drag selects text and would flip the
   // photo under the cursor, so only touch and pen gestures count.
-  const swipeRef = React.useRef<{ pointerId: number; x: number } | null>(null);
+  const swipeRef = React.useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  // A second finger on the photo is a pinch: it cancels the swipe in progress.
+  const fingers = React.useRef(0);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="inset-0 top-0 left-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-black p-0 text-white ring-0 motion-reduce:data-closed:animate-none motion-reduce:data-open:animate-none sm:max-w-none [&_[data-slot=dialog-close]]:z-20 [&_[data-slot=dialog-close]]:text-white [&_[data-slot=dialog-close]]:hover:bg-white/10"
       >
-        <DialogTitle className="sr-only">{title} · photo {index + 1} of {count}</DialogTitle>
+        <DialogTitle className="sr-only">{title} · photo {current + 1} of {count}</DialogTitle>
         <DialogDescription className="sr-only">Use the arrow keys or swipe to browse photos</DialogDescription>
 
         {/* The scrim keeps the counter and close button readable over a white photo. */}
@@ -70,43 +80,56 @@ export function PhotoLightbox({
           aria-atomic="true"
           className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-14 items-center justify-center bg-gradient-to-b from-black/60 to-transparent text-sm tabular-nums text-white/80"
         >
-          {index + 1} / {count}
+          {current + 1} / {count}
         </div>
 
         <div
           className="relative min-h-0 flex-1 touch-pan-y overflow-hidden"
           onPointerDown={(event) => {
             if (event.pointerType === "mouse") return;
-            swipeRef.current = { pointerId: event.pointerId, x: event.clientX };
+            fingers.current += 1;
+            swipeRef.current =
+              fingers.current === 1
+                ? { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
+                : null;
           }}
           onPointerUp={(event) => {
+            if (event.pointerType === "mouse") return;
+            fingers.current = Math.max(0, fingers.current - 1);
             const start = swipeRef.current;
             swipeRef.current = null;
             if (!start || start.pointerId !== event.pointerId) return;
             const dx = event.clientX - start.x;
+            const dy = event.clientY - start.y;
+            // A mostly vertical drag is page scrolling, not a flip.
+            if (Math.abs(dy) > Math.abs(dx)) return;
             if (dx <= -SWIPE_THRESHOLD_PX) go(1);
             else if (dx >= SWIPE_THRESHOLD_PX) go(-1);
           }}
-          onPointerCancel={() => {
+          onPointerCancel={(event) => {
+            if (event.pointerType === "mouse") return;
+            fingers.current = Math.max(0, fingers.current - 1);
             swipeRef.current = null;
           }}
         >
-          <div
-            key={index}
-            className="absolute inset-0 animate-in fade-in-0 duration-200 motion-reduce:animate-none"
-          >
-            <Image
-              src={photoUrl(images[index])}
-              alt={`${title} photo ${index + 1}`}
-              fill
-              sizes="100vw"
-              className="object-contain"
-            />
-          </div>
+          {count > 0 ? (
+            <div
+              key={current}
+              className="absolute inset-0 animate-in fade-in-0 duration-200 motion-reduce:animate-none"
+            >
+              <Image
+                src={photoUrl(images[current])}
+                alt={`${title} photo ${current + 1}`}
+                fill
+                sizes="100vw"
+                className="object-contain"
+              />
+            </div>
+          ) : null}
 
           {/* Rendered hidden rather than preloaded with `new Image()`: that fetches
               the original, while a flip requests the optimized /_next/image URL. */}
-          {[index - 1, index + 1]
+          {[current - 1, current + 1]
             .filter((i) => i >= 0 && i < count)
             .map((i) => (
               <Image
