@@ -4,7 +4,7 @@ import * as React from "react";
 import Image from "next/image";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { photoUrl } from "@/lib/utils/photo";
 
 const SWIPE_THRESHOLD_PX = 50;
@@ -62,9 +62,14 @@ export function PhotoLightbox({
         className="inset-0 top-0 left-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-black p-0 text-white ring-0 motion-reduce:data-closed:animate-none motion-reduce:data-open:animate-none sm:max-w-none [&_[data-slot=dialog-close]]:z-20 [&_[data-slot=dialog-close]]:text-white [&_[data-slot=dialog-close]]:hover:bg-white/10"
       >
         <DialogTitle className="sr-only">{title} · photo {index + 1} of {count}</DialogTitle>
+        <DialogDescription className="sr-only">Use the arrow keys or swipe to browse photos</DialogDescription>
 
         {/* The scrim keeps the counter and close button readable over a white photo. */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-14 items-center justify-center bg-gradient-to-b from-black/60 to-transparent text-sm tabular-nums text-white/80">
+        <div
+          aria-live="polite"
+          aria-atomic="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-14 items-center justify-center bg-gradient-to-b from-black/60 to-transparent text-sm tabular-nums text-white/80"
+        >
           {index + 1} / {count}
         </div>
 
