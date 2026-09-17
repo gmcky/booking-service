@@ -48,18 +48,6 @@ export function PhotoLightbox({
     if (next >= 0 && next < state.count) state.onIndexChange(next);
   }, []);
 
-  React.useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "ArrowLeft") go(-1);
-      else if (event.key === "ArrowRight") go(1);
-    };
-    // Capture phase: the dialog's focus handling stops arrow keys from
-    // bubbling past the popup, so a bubble-phase listener never sees them.
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [open, go]);
-
   // Mouse drags are not swipes: a click-drag selects text and would flip the
   // photo under the cursor, so only touch and pen gestures count.
   const swipeRef = React.useRef<{ pointerId: number; x: number; y: number } | null>(null);
@@ -69,6 +57,10 @@ export function PhotoLightbox({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        onKeyDown={(event) => {
+          if (event.key === "ArrowLeft") go(-1);
+          else if (event.key === "ArrowRight") go(1);
+        }}
         className="inset-0 top-0 left-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-black p-0 text-white ring-0 motion-reduce:data-closed:animate-none motion-reduce:data-open:animate-none sm:max-w-none [&_[data-slot=dialog-close]]:z-20 [&_[data-slot=dialog-close]]:text-white [&_[data-slot=dialog-close]]:hover:bg-white/10"
       >
         <DialogTitle className="sr-only">{title} · photo {current + 1} of {count}</DialogTitle>
