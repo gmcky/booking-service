@@ -145,10 +145,12 @@ function PhotoTile({
   /** Set on the first tile: it's the LCP element of the listing page. */
   priority?: boolean;
 }) {
+  // A tile button is labelled "Open photo N", so its image must not repeat the title.
+  const isOpenButton = Boolean(src && onOpen && index !== undefined);
   const content = src ? (
     <Image
       src={photoUrl(src)}
-      alt={title}
+      alt={isOpenButton ? "" : title}
       fill
       // Widest case is the large tile in the 4-5 photo layout: half of the
       // 1120px content column.
