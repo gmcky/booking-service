@@ -3,6 +3,7 @@ import express, { type Application } from "express";
 import cookieParser from "cookie-parser";
 import request from "supertest";
 import type { PrismaClient } from "@prisma/client";
+import { markEmailVerified } from "./verify-email.helper.js";
 
 const testDoubles = vi.hoisted(() => ({
   emailQueueAdd: vi.fn().mockResolvedValue(undefined),
@@ -115,8 +116,11 @@ async function registerUser(label: string): Promise<RegisteredUser> {
   expect(response.status).toBe(201);
   expect(response.body.user.role).toBe("USER");
 
+  const id = response.body.user.id as string;
+  await markEmailVerified(prisma, id);
+
   return {
-    id: response.body.user.id as string,
+    id,
     accessToken: response.body.accessToken as string,
   };
 }

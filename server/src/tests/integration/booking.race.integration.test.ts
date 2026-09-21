@@ -3,6 +3,7 @@ import express, { type Application } from "express";
 import cookieParser from "cookie-parser";
 import request from "supertest";
 import type { PrismaClient } from "@prisma/client";
+import { markEmailVerified } from "./verify-email.helper.js";
 
 const testDoubles = vi.hoisted(() => ({
   emailQueueAdd: vi.fn().mockResolvedValue(undefined),
@@ -78,7 +79,9 @@ async function registerUser(label: string): Promise<RegisteredUser> {
     lastName: "Race",
   });
   expect(res.status).toBe(201);
-  return { id: res.body.user.id as string, accessToken: res.body.accessToken as string };
+  const id = res.body.user.id as string;
+  await markEmailVerified(prisma, id);
+  return { id, accessToken: res.body.accessToken as string };
 }
 
 describe("Booking race condition integration", () => {
