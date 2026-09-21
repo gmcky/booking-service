@@ -31,6 +31,21 @@ declare global {
   var __integrationPgPool: Pool | undefined;
 }
 
+// config/env.ts validates the environment when a test file imports a module
+// that pulls it in. Test files are imported before beforeAll runs, so these
+// placeholders must be set here; beforeAll overwrites DATABASE_URL with the
+// Testcontainers URL. Stripe is mocked per test file, so the key only has to
+// be non-empty for the real client module to construct.
+process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
+process.env.JWT_ACCESS_SECRET ??= "integration-access-secret";
+process.env.JWT_REFRESH_SECRET ??= "integration-refresh-secret";
+process.env.JWT_ACCESS_EXPIRES_IN ??= "15m";
+process.env.JWT_REFRESH_EXPIRES_IN ??= "7d";
+process.env.GOOGLE_CLIENT_ID ??= "integration-client.apps.googleusercontent.com";
+process.env.STRIPE_SECRET_KEY ??= "sk_test_integration";
+process.env.CORS_ORIGIN ??= "http://localhost:3000";
+process.env.API_VERSION ??= "v1";
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const projectRoot = resolve(__dirname, "../..");
@@ -55,12 +70,6 @@ beforeAll(async () => {
 
   process.env.NODE_ENV = "test";
   process.env.DATABASE_URL = databaseUrl;
-  process.env.JWT_ACCESS_SECRET ??= "integration-access-secret";
-  process.env.JWT_REFRESH_SECRET ??= "integration-refresh-secret";
-  process.env.JWT_ACCESS_EXPIRES_IN ??= "15m";
-  process.env.JWT_REFRESH_EXPIRES_IN ??= "7d";
-  process.env.CORS_ORIGIN ??= "http://localhost:3000";
-  process.env.API_VERSION ??= "v1";
 
   // Faster than replaying all migrations for ephemeral integration DBs.
   execSync("pnpm prisma db push --accept-data-loss --config prisma.config.ts", {
