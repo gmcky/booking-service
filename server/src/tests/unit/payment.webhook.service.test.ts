@@ -472,4 +472,359 @@ describe("PaymentWebhookService.handleStripeWebhook", () => {
       jobId: `refund-processed-host-${eventId}`,
     });
   });
+
+  // Stripe does not order or dedupe across event types: a late or redelivered
+  // event must never walk a payment backwards.
+  describe("out-of-order delivery", () => {
+    function armEvent(type: string, dataObject: object, eventId = "evt_ooo") {
+      mockStripe.webhooks.constructEvent.mockReturnValue(
+        makeStripeEvent(eventId, type, dataObject),
+      );
+      (mockPrisma.processedStripeEvent.findUnique as any).mockResolvedValue(null);
+      (mockPrisma.processedStripeEvent.create as any).mockResolvedValue({});
+      mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma));
+    }
+
+    /**
+     * Minimal in-memory booking row: honours the `not` preconditions the
+     * handler is expected to send, and applies an unguarded `update` as-is,
+     * so a missing guard shows up as a mutated row.
+     */
+    function fakeBookingRow(row: { status: string; payoutStatus: string }) {
+      const matches = (where: any) =>
+        (where.status?.not === undefined || row.status !== where.status.not) &&
+        (where.payoutStatus?.not === undefined || row.payoutStatus !== where.payoutStatus.not);
+      (mockPrisma.booking.updateMany as any).mockImplementation(async ({ where, data }: any) => {
+        if (!matches(where)) return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
+      });
+      (mockPrisma.booking.update as any).mockImplementation(async ({ data }: any) => {
+        Object.assign(row, data);
+        return row;
+      });
+      return row;
+    }
+
+    describe("payment_intent.payment_failed", () => {
+      const failedIntent = { id: "pi_late_fail", metadata: { bookingId: "booking-ooo" } };
+
+      it.each(["SUCCESS", "REFUND_PROCESSING", "REFUNDED"])(
+        "leaves a %s payment alone",
+        async (status) => {
+          armEvent("payment_intent.payment_failed", failedIntent);
+          (mockPrisma.payment.findUnique as any).mockResolvedValue({
+            id: "payment-ooo",
+            status,
+            metadata: null,
+          });
+
+          await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+          expect(mockPrisma.payment.update).not.toHaveBeenCalled();
+          expect(mockPrisma.payment.updateMany).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each(["PENDING", "FAILED"])(
+        "still records the failure on a %s payment",
+        async (status) => {
+          armEvent("payment_intent.payment_failed", failedIntent);
+          (mockPrisma.payment.findUnique as any).mockResolvedValue({
+            id: "payment-ooo",
+            status,
+            metadata: null,
+          });
+          (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });
+
+          await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+          // The precondition rides on the write itself, so a concurrent
+          // success between the read and the write cannot be overwritten.
+          expect(mockPrisma.payment.updateMany).toHaveBeenCalledWith({
+            where: { id: "payment-ooo", status: { in: ["PENDING", "FAILED"] } },
+            data: expect.objectContaining({ status: "FAILED", transactionId: "pi_late_fail" }),
+          });
+        },
+      );
+    });
+
+    describe("payment_intent.succeeded", () => {
+      const succeededIntent = {
+        id: "pi_redelivered",
+        metadata: { bookingId: "booking-ooo" },
+        amount_received: 30000,
+        currency: "usd",
+      };
+
+      it.each(["REFUND_PROCESSING", "REFUNDED"])(
+        "does not revive a %s payment or confirm its booking",
+        async (status) => {
+          armEvent("payment_intent.succeeded", succeededIntent);
+          (mockPrisma.payment.findUnique as any).mockResolvedValue({
+            id: "payment-ooo",
+            status,
+            metadata: null,
+          });
+
+          await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+          expect(mockPrisma.payment.update).not.toHaveBeenCalled();
+          expect(mockPrisma.payment.updateMany).not.toHaveBeenCalled();
+          expect(mockPrisma.booking.updateMany).not.toHaveBeenCalled();
+          expect(mockStripe.refunds.create).not.toHaveBeenCalled();
+          expect(mockEmailQueue.add).not.toHaveBeenCalled();
+        },
+      );
+
+      it("stays idempotent for an already SUCCESS payment: no status write, booking still confirmed", async () => {
+        armEvent("payment_intent.succeeded", succeededIntent, "evt_redelivered");
+        (mockPrisma.payment.findUnique as any).mockResolvedValue({
+          id: "payment-ooo",
+          status: "SUCCESS",
+          metadata: null,
+        });
+        (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 1 });
+        (mockPrisma.booking.findUnique as any).mockResolvedValue({
+          id: "booking-ooo",
+          checkIn: new Date(),
+          checkOut: new Date(),
+          user: { email: "guest@test.com", firstName: "Guest", lastName: "User" },
+          property: { title: "Beach House", owner: { email: "host@test.com", firstName: "Host" } },
+        });
+
+        await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+        expect(mockPrisma.payment.update).not.toHaveBeenCalled();
+        expect(mockPrisma.payment.updateMany).not.toHaveBeenCalled();
+        expect(mockPrisma.booking.updateMany).toHaveBeenCalledWith({
+          where: { id: "booking-ooo", status: { in: ["PENDING", "CONFIRMED"] } },
+          data: { status: "CONFIRMED" },
+        });
+        expect(mockEmailQueue.add).toHaveBeenCalledWith(
+          "payment-success-guest",
+          expect.any(Object),
+          { jobId: "payment-success-guest-evt_redelivered" },
+        );
+      });
+
+      it.each(["PENDING", "FAILED"])("moves a %s payment to SUCCESS", async (status) => {
+        armEvent("payment_intent.succeeded", succeededIntent);
+        (mockPrisma.payment.findUnique as any).mockResolvedValue({
+          id: "payment-ooo",
+          status,
+          metadata: null,
+        });
+        (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });
+        (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 1 });
+        (mockPrisma.booking.findUnique as any).mockResolvedValue(null);
+
+        await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+        expect(mockPrisma.payment.updateMany).toHaveBeenCalledWith({
+          where: { id: "payment-ooo", status: { in: ["PENDING", "FAILED"] } },
+          data: expect.objectContaining({ status: "SUCCESS", transactionId: "pi_redelivered" }),
+        });
+        expect(mockPrisma.booking.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({ data: { status: "CONFIRMED" } }),
+        );
+      });
+    });
+
+    describe("payment_intent.amount_capturable_updated", () => {
+      const BOOKING = {
+        id: "booking-ooo",
+        propertyId: "property-1",
+        checkIn: new Date("2026-08-10"),
+        checkOut: new Date("2026-08-13"),
+        totalPrice: new Prisma.Decimal("300.00"),
+        user: { email: "guest@test.com", firstName: "Guest" },
+        property: { title: "Beach House" },
+      };
+      const authorizedIntent = {
+        id: "pi_first_try",
+        amount: 30000,
+        metadata: { bookingId: "booking-ooo" },
+      };
+
+      it("voids an authorization that is not the booking's current intent", async () => {
+        // The guest retried: the payment row now points at a newer intent, so
+        // this older authorization must not be captured as well.
+        armEvent("payment_intent.amount_capturable_updated", authorizedIntent);
+        (mockPrisma.booking.findUnique as any).mockResolvedValue(BOOKING);
+        (mockPrisma.payment.findUnique as any).mockResolvedValue({
+          transactionId: "pi_second_try",
+        });
+        (mockPrisma.booking.count as any).mockResolvedValue(0);
+        (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 1 });
+        mockStripe.paymentIntents.cancel.mockResolvedValue({ id: "pi_first_try" });
+
+        await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+        expect(mockStripe.paymentIntents.cancel).toHaveBeenCalledWith(
+          "pi_first_try",
+          {},
+          { idempotencyKey: "void_pi_first_try" },
+        );
+        expect(mockStripe.paymentIntents.capture).not.toHaveBeenCalled();
+        expect(mockPrisma.booking.updateMany).not.toHaveBeenCalled();
+        expect(mockPrisma.payment.updateMany).not.toHaveBeenCalled();
+      });
+
+      it("captures when the payment row points at this intent", async () => {
+        armEvent("payment_intent.amount_capturable_updated", authorizedIntent);
+        (mockPrisma.booking.findUnique as any).mockResolvedValue(BOOKING);
+        (mockPrisma.payment.findUnique as any).mockResolvedValue({
+          transactionId: "pi_first_try",
+        });
+        (mockPrisma.booking.count as any).mockResolvedValue(0);
+        (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 1 });
+        mockStripe.paymentIntents.capture.mockResolvedValue({ id: "pi_first_try" });
+
+        await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+        expect(mockStripe.paymentIntents.capture).toHaveBeenCalledTimes(1);
+        expect(mockStripe.paymentIntents.cancel).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("charge.refunded", () => {
+      function paymentRow(overrides: Record<string, unknown> = {}) {
+        return {
+          id: "payment-ref",
+          bookingId: "booking-ref",
+          status: "SUCCESS",
+          amount: new Prisma.Decimal("300.00"),
+          refundedAmount: null,
+          currency: "USD",
+          metadata: null,
+          booking: {
+            checkIn: new Date(),
+            checkOut: new Date(),
+            user: { firstName: "Guest", lastName: "User" },
+            property: {
+              title: "Mountain Cabin",
+              owner: { email: "host@test.com", firstName: "Host" },
+            },
+          },
+          ...overrides,
+        };
+      }
+      const refundCharge = (amountRefunded: number) => ({
+        id: "ch_ref",
+        payment_intent: "pi_ref",
+        amount_refunded: amountRefunded,
+      });
+
+      it("stores the refunded amount on a full refund", async () => {
+        armEvent("charge.refunded", refundCharge(30000));
+        (mockPrisma.payment.findFirst as any).mockResolvedValue(paymentRow());
+        (mockPrisma.payment.update as any).mockResolvedValue({});
+        fakeBookingRow({ status: "CONFIRMED", payoutStatus: "PENDING" });
+
+        await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+        const call = (mockPrisma.payment.update as any).mock.calls[0][0];
+        expect(call.data.status).toBe("REFUNDED");
+        expect(call.data.refundedAmount.toString()).toBe("300");
+      });
+
+      it("raises refundedAmount on a larger partial refund without touching status", async () => {
+        armEvent("charge.refunded", refundCharge(10000));
+        (mockPrisma.payment.findFirst as any).mockResolvedValue(
+          paymentRow({ refundedAmount: new Prisma.Decimal("50.00") }),
+        );
+        (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });
+        (mockPrisma.payment.update as any).mockResolvedValue({});
+
+        await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+        const writes = [
+          ...(mockPrisma.payment.update as any).mock.calls,
+          ...(mockPrisma.payment.updateMany as any).mock.calls,
+        ].map(([args]) => args);
+        expect(writes).toHaveLength(1);
+        expect(Object.keys(writes[0].data)).toEqual(["refundedAmount"]);
+        expect(writes[0].data.refundedAmount.toString()).toBe("100");
+        expect(mockPrisma.booking.update).not.toHaveBeenCalled();
+        expect(mockPrisma.booking.updateMany).not.toHaveBeenCalled();
+        expect(mockEmailQueue.add).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["a smaller", 4000],
+        ["an equal", 5000],
+      ])("ignores %s partial refund than the stored one", async (_label, cents) => {
+        armEvent("charge.refunded", refundCharge(cents));
+        (mockPrisma.payment.findFirst as any).mockResolvedValue(
+          paymentRow({ refundedAmount: new Prisma.Decimal("50.00") }),
+        );
+
+        await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+        expect(mockPrisma.payment.update).not.toHaveBeenCalled();
+        expect(mockPrisma.payment.updateMany).not.toHaveBeenCalled();
+      });
+
+      it("records a first partial refund when nothing is stored yet", async () => {
+        armEvent("charge.refunded", refundCharge(2500));
+        (mockPrisma.payment.findFirst as any).mockResolvedValue(paymentRow());
+        (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });
+        (mockPrisma.payment.update as any).mockResolvedValue({});
+
+        await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+        const writes = [
+          ...(mockPrisma.payment.update as any).mock.calls,
+          ...(mockPrisma.payment.updateMany as any).mock.calls,
+        ].map(([args]) => args);
+        expect(writes).toHaveLength(1);
+        expect(writes[0].data.refundedAmount.toString()).toBe("25");
+      });
+
+      it("does not cancel a COMPLETED booking, but still cancels its open payout, and alerts", async () => {
+        armEvent("charge.refunded", refundCharge(30000));
+        (mockPrisma.payment.findFirst as any).mockResolvedValue(paymentRow());
+        (mockPrisma.payment.update as any).mockResolvedValue({});
+        const row = fakeBookingRow({ status: "COMPLETED", payoutStatus: "READY" });
+
+        await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+        expect(row.status).toBe("COMPLETED");
+        expect(row.payoutStatus).toBe("CANCELLED");
+        expect(mockSendOpsAlert).toHaveBeenCalledTimes(1);
+      });
+
+      it("does not touch a PAID_OUT payout and alerts", async () => {
+        armEvent("charge.refunded", refundCharge(30000));
+        (mockPrisma.payment.findFirst as any).mockResolvedValue(paymentRow());
+        (mockPrisma.payment.update as any).mockResolvedValue({});
+        const row = fakeBookingRow({ status: "COMPLETED", payoutStatus: "PAID_OUT" });
+
+        await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+        expect(row.status).toBe("COMPLETED");
+        expect(row.payoutStatus).toBe("PAID_OUT");
+        expect(mockSendOpsAlert).toHaveBeenCalledTimes(1);
+        expect(mockSendOpsAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            context: expect.objectContaining({ bookingId: "booking-ref" }),
+          }),
+        );
+      });
+
+      it("cancels a CONFIRMED booking and its payout without alerting", async () => {
+        armEvent("charge.refunded", refundCharge(30000));
+        (mockPrisma.payment.findFirst as any).mockResolvedValue(paymentRow());
+        (mockPrisma.payment.update as any).mockResolvedValue({});
+        const row = fakeBookingRow({ status: "CONFIRMED", payoutStatus: "READY" });
+
+        await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+        expect(row.status).toBe("CANCELLED");
+        expect(row.payoutStatus).toBe("CANCELLED");
+        expect(mockSendOpsAlert).not.toHaveBeenCalled();
+      });
+    });
+  });
 });
