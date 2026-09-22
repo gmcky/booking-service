@@ -138,6 +138,26 @@ export class PaymentWebhookService {
       return;
     }
 
+    // A guest who retries payment gets a new intent and the payment row moves
+    // to it. An older intent can still authorize afterwards; capturing it
+    // would charge the guest twice for one booking.
+    const currentPayment = await prisma.payment.findUnique({
+      where: { bookingId: booking.id },
+      select: { transactionId: true },
+    });
+    if (currentPayment?.transactionId && currentPayment.transactionId !== paymentIntent.id) {
+      logger.warn(
+        {
+          bookingId,
+          paymentIntentId: paymentIntent.id,
+          currentPaymentIntentId: currentPayment.transactionId,
+        },
+        "Authorized intent is not the booking's current payment intent — voiding",
+      );
+      await this.voidAuthorization(paymentIntent.id, booking.id);
+      return;
+    }
+
     // Authorization must match the booking's current price. A stale intent
     // (booking rescheduled/repriced after intent creation) is voided; the
     // booking stays PENDING so the guest can retry at the right amount.
