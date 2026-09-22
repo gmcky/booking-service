@@ -109,9 +109,10 @@ describe("PaymentWebhookService.handleStripeWebhook", () => {
     mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma));
     (mockPrisma.payment.findUnique as any).mockResolvedValue({
       id: "payment-race",
+      status: "PENDING",
       metadata: null,
     });
-    (mockPrisma.payment.update as any).mockResolvedValue({ id: "payment-race" });
+    (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });
     (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 1 });
     (mockPrisma.booking.findUnique as any).mockResolvedValue(null);
     (mockPrisma.processedStripeEvent.create as any).mockRejectedValue(
@@ -142,9 +143,10 @@ describe("PaymentWebhookService.handleStripeWebhook", () => {
     mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma));
     (mockPrisma.payment.findUnique as any).mockResolvedValue({
       id: "payment-1",
+      status: "PENDING",
       metadata: null,
     });
-    (mockPrisma.payment.update as any).mockResolvedValue({ id: "payment-1" });
+    (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });
     (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 1 });
     (mockPrisma.booking.findUnique as any).mockResolvedValue({
       id: "booking-1",
@@ -160,7 +162,7 @@ describe("PaymentWebhookService.handleStripeWebhook", () => {
 
     await PaymentWebhookService.handleStripeWebhook("raw", "sig");
 
-    expect(mockPrisma.payment.update).toHaveBeenCalledWith(
+    expect(mockPrisma.payment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "SUCCESS" }),
       }),
@@ -398,9 +400,9 @@ describe("PaymentWebhookService.handleStripeWebhook", () => {
     mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma));
     (mockPrisma.payment.findUnique as any).mockResolvedValue({
       id: "payment-expired",
+      status: "PENDING",
       metadata: null,
     });
-    (mockPrisma.payment.update as any).mockResolvedValue({ id: "payment-expired" });
     // Booking was cancelled (e.g. unpaid-expiry sweep) before the event landed.
     (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 0 });
     (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });

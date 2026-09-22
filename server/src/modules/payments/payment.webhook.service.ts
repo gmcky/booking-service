@@ -1,5 +1,5 @@
 import { prisma } from "../../shared/lib/prisma.js";
-import { Prisma } from "@prisma/client";
+import { Prisma, type PaymentStatus } from "@prisma/client";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client";
 import { AppError } from "../../shared/middlewares/error.handler.js";
 import { logger } from "../../shared/lib/logger.js";
@@ -18,6 +18,11 @@ import {
   toFiniteNumber,
   toInputJsonObject,
 } from "./payment.helpers.js";
+
+// The only states a payment may be moved into SUCCESS or FAILED from.
+// Everything else (SUCCESS, REFUND_*, REFUNDED) is at least as far along as
+// the event being processed, so a late or redelivered event is stale.
+const RETRYABLE_PAYMENT_STATUSES: PaymentStatus[] = ["PENDING", "FAILED"];
 
 export class PaymentWebhookService {
   /**
@@ -383,12 +388,14 @@ export class PaymentWebhookService {
 
     let updatedPaymentId: string | null = null;
     let confirmedCount = 0;
+    let stale = false;
 
     await prisma.$transaction(async (tx) => {
       const existingPayment = await tx.payment.findUnique({
         where: { bookingId },
         select: {
           id: true,
+          status: true,
           metadata: true,
         },
       });
@@ -411,12 +418,18 @@ export class PaymentWebhookService {
         });
 
         updatedPaymentId = createdPayment.id;
-      } else {
+      } else if (existingPayment.status === "SUCCESS") {
+        // Redelivery: nothing to write, but a crash after the payment write
+        // in an earlier run must still be able to finish confirming below.
+        updatedPaymentId = existingPayment.id;
+      } else if (RETRYABLE_PAYMENT_STATUSES.includes(existingPayment.status)) {
         const existingMetadata = getMetadataObject(existingPayment.metadata);
         const existingStripePayload = getStripePayloadObject(existingMetadata);
 
-        const updatedPayment = await tx.payment.update({
-          where: { id: existingPayment.id },
+        // Precondition on the write itself: a refund that lands between the
+        // read and this write must not be overwritten with SUCCESS.
+        const moved = await tx.payment.updateMany({
+          where: { id: existingPayment.id, status: { in: RETRYABLE_PAYMENT_STATUSES } },
           data: {
             status: "SUCCESS",
             transactionId: paymentIntent.id,
@@ -430,7 +443,17 @@ export class PaymentWebhookService {
           },
         });
 
-        updatedPaymentId = updatedPayment.id;
+        if (moved.count === 0) {
+          stale = true;
+          return;
+        }
+        updatedPaymentId = existingPayment.id;
+      } else {
+        // REFUND_REQUESTED / REFUND_PROCESSING / REFUNDED: money is already
+        // on its way back. Reviving the payment or confirming the booking
+        // would undo that.
+        stale = true;
+        return;
       }
 
       // Only a live booking may be confirmed. One cancelled while the guest
@@ -442,6 +465,14 @@ export class PaymentWebhookService {
       });
       confirmedCount = confirmed.count;
     });
+
+    if (stale) {
+      logger.info(
+        { bookingId, paymentIntentId: paymentIntent.id },
+        "Ignoring payment_intent.succeeded: payment is already past this state",
+      );
+      return;
+    }
 
     if (confirmedCount === 0) {
       await this.refundLatePayment(bookingId, paymentIntent, updatedPaymentId);
@@ -571,17 +602,30 @@ export class PaymentWebhookService {
       where: { bookingId },
       select: {
         id: true,
+        status: true,
         metadata: true,
       },
     });
 
     if (existingPayment) {
+      // A failure for an earlier attempt can arrive after the booking was
+      // paid or refunded; it must not walk the payment back to FAILED.
+      if (!RETRYABLE_PAYMENT_STATUSES.includes(existingPayment.status)) {
+        logger.info(
+          { bookingId, paymentIntentId: paymentIntent.id, paymentStatus: existingPayment.status },
+          "Ignoring payment_failed for a payment that is no longer pending",
+        );
+        return;
+      }
+
       const existingMetadata = getMetadataObject(existingPayment.metadata);
       const existingStripePayload = getStripePayloadObject(existingMetadata);
       const paymentIntentFailedPayload = toInputJsonObject(paymentIntent);
 
-      await prisma.payment.update({
-        where: { id: existingPayment.id },
+      // The status precondition rides on the write: a success committed
+      // between the read above and this write must win.
+      const updated = await prisma.payment.updateMany({
+        where: { id: existingPayment.id, status: { in: RETRYABLE_PAYMENT_STATUSES } },
         data: {
           status: "FAILED",
           transactionId: paymentIntent.id,
@@ -594,6 +638,13 @@ export class PaymentWebhookService {
           },
         },
       });
+      if (updated.count === 0) {
+        logger.info(
+          { bookingId, paymentIntentId: paymentIntent.id },
+          "Ignoring payment_failed: payment changed state concurrently",
+        );
+        return;
+      }
     }
 
     logger.warn({ bookingId, paymentIntentId: paymentIntent.id }, "Payment failed");
