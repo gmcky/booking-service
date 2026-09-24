@@ -759,7 +759,7 @@ export class PaymentWebhookService {
     const existingAudit = getAuditObject(existingMetadata);
     const existingStripePayload = getStripePayloadObject(existingMetadata);
 
-    await prisma.$transaction(async (tx) => {
+    const outcome = await prisma.$transaction(async (tx) => {
       const chargeRefundedPayload = toInputJsonObject(charge);
 
       await tx.payment.update({
@@ -786,14 +786,45 @@ export class PaymentWebhookService {
         },
       });
 
-      await tx.booking.update({
-        where: { id: payment.bookingId },
-        data: {
-          status: "CANCELLED",
-          payoutStatus: "CANCELLED",
+      // Preconditions ride on the writes: the booking may have been completed
+      // or paid out after the payment row was read. A stay that already
+      // happened is not un-happened by a refund, and money already sent to
+      // the host cannot be un-sent by flipping a flag.
+      const cancelled = await tx.booking.updateMany({
+        where: { id: payment.bookingId, status: { not: "COMPLETED" } },
+        data: { status: "CANCELLED" },
+      });
+      const payoutCancelled = await tx.booking.updateMany({
+        where: { id: payment.bookingId, payoutStatus: { not: "PAID_OUT" } },
+        data: { payoutStatus: "CANCELLED" },
+      });
+      return { bookingKept: cancelled.count === 0, payoutKept: payoutCancelled.count === 0 };
+    });
+
+    if (outcome.bookingKept || outcome.payoutKept) {
+      logger.error(
+        {
+          paymentId: payment.id,
+          bookingId: payment.bookingId,
+          paymentIntentId,
+          bookingKept: outcome.bookingKept,
+          payoutKept: outcome.payoutKept,
+        },
+        "CRITICAL: charge fully refunded for a booking that is already completed or paid out",
+      );
+      void sendOpsAlert({
+        title: "Refund on a completed or paid-out booking",
+        message:
+          "Stripe fully refunded a charge whose booking is already completed or whose host payout was already sent. The payment is marked REFUNDED; the booking status or payout was left unchanged. Reconcile manually.",
+        context: {
+          bookingId: payment.bookingId,
+          paymentId: payment.id,
+          paymentIntentId,
+          bookingKept: outcome.bookingKept,
+          payoutKept: outcome.payoutKept,
         },
       });
-    });
+    }
 
     const chargeRefundedRaw = toFiniteNumber(charge?.amount_refunded);
     const refundedAmount =

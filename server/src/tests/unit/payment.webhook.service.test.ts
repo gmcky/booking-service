@@ -454,7 +454,7 @@ describe("PaymentWebhookService.handleStripeWebhook", () => {
     });
     mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma));
     (mockPrisma.payment.update as any).mockResolvedValue({});
-    (mockPrisma.booking.update as any).mockResolvedValue({ id: "booking-2" });
+    (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 1 });
     (mockPrisma.processedStripeEvent.create as any).mockResolvedValue({});
 
     await PaymentWebhookService.handleStripeWebhook("raw", "sig");
@@ -464,11 +464,15 @@ describe("PaymentWebhookService.handleStripeWebhook", () => {
         data: expect.objectContaining({ status: "REFUNDED" }),
       }),
     );
-    expect(mockPrisma.booking.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: { status: "CANCELLED", payoutStatus: "CANCELLED" },
-      }),
-    );
+    expect(mockPrisma.booking.updateMany).toHaveBeenCalledWith({
+      where: { id: "booking-2", status: { not: "COMPLETED" } },
+      data: { status: "CANCELLED" },
+    });
+    expect(mockPrisma.booking.updateMany).toHaveBeenCalledWith({
+      where: { id: "booking-2", payoutStatus: { not: "PAID_OUT" } },
+      data: { payoutStatus: "CANCELLED" },
+    });
+    expect(mockSendOpsAlert).not.toHaveBeenCalled();
     expect(mockEmailQueue.add).toHaveBeenCalledTimes(1);
     expect(mockEmailQueue.add).toHaveBeenCalledWith("refund-processed-host", expect.any(Object), {
       jobId: `refund-processed-host-${eventId}`,
