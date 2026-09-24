@@ -728,6 +728,21 @@ export class PaymentWebhookService {
 
     const amountRefunded = new Prisma.Decimal(charge?.amount_refunded ?? 0).div(100);
     if (amountRefunded.lt(payment.amount)) {
+      // Dashboard refunds never pass through the app's refund flow, so this is
+      // the only place the host payout (amount - refundedAmount) can learn of
+      // them. Only ever raised: Stripe redelivers events out of order.
+      if (
+        amountRefunded.gt(0) &&
+        (!payment.refundedAmount || amountRefunded.gt(payment.refundedAmount))
+      ) {
+        await prisma.payment.updateMany({
+          where: {
+            id: payment.id,
+            OR: [{ refundedAmount: null }, { refundedAmount: { lt: amountRefunded } }],
+          },
+          data: { refundedAmount: amountRefunded },
+        });
+      }
       logger.info(
         {
           paymentId: payment.id,
@@ -751,6 +766,7 @@ export class PaymentWebhookService {
         where: { id: payment.id },
         data: {
           status: "REFUNDED",
+          refundedAmount: amountRefunded,
           metadata: {
             ...existingMetadata,
             audit: {
