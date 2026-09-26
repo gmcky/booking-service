@@ -514,14 +514,19 @@ export class BookingService {
    * Unified cancellation path with idempotency and refund-policy snapshot.
    */
   static async cancel(id: string, userId: string, userRole: string) {
-    const booking = await prisma.booking.findUnique({
-      where: { id },
-      include: { property: true, payment: true, user: { select: { email: true } } },
-    });
+    const loadBooking = () =>
+      prisma.booking.findUnique({
+        where: { id },
+        include: { property: true, payment: true, user: { select: { email: true } } },
+      });
 
-    if (!booking) {
+    const initial = await loadBooking();
+
+    if (!initial) {
       throw new AppError(404, "Booking not found");
     }
+
+    let booking = initial;
 
     const role = getBookingRole(booking, userId, userRole);
 
@@ -539,63 +544,98 @@ export class BookingService {
       );
     }
 
-    if (booking.status === "COMPLETED") {
-      throw new AppError(400, "Cannot cancel completed booking");
-    }
-
-    if (booking.status === "CANCELLED") {
-      return { booking, cancellation: null };
-    }
-
     const cancelActor = role === "ADMIN" ? "ADMIN" : "GUEST";
 
-    // Snapshot policy to avoid drift if constants change.
-    const policy = calculateRefundPolicy(booking.checkIn);
-    const hoursUntilCheckIn = policy.hoursUntilCheckIn;
-    const refundPercent = policy.refundPercent;
-    const refundAmount = computeRefundAmount(booking.totalPrice, refundPercent);
-    // REFUND_PROCESSING means an earlier attempt took the SUCCESS->PROCESSING
-    // step and then died; the retry must replay the refund, not bare-cancel.
-    const hasCapturedPayment =
-      booking.payment?.status === "SUCCESS" || booking.payment?.status === "REFUND_PROCESSING";
+    let cancelled: Prisma.BookingGetPayload<{ include: { property: true } }> | null = null;
+    let refundPercent = 0;
+    let refundAmount = new Prisma.Decimal(0);
+    let hoursUntilCheckIn = 0;
+    let hasCapturedPayment = false;
 
-    logger.info(
-      {
-        bookingId: id,
-        cancelledBy: role.toLowerCase(),
-        refundPercent,
-        refundAmount: refundAmount.toNumber(),
-        hoursUntilCheckIn: Math.round(hoursUntilCheckIn),
-        refundPolicy: {
-          fullRefundAfterHours: REFUND_POLICY.fullRefundAfterHours,
-          partialRefundAfterHours: REFUND_POLICY.partialRefundAfterHours,
-          partialRefundPercent: REFUND_POLICY.partialRefundPercent,
+    // Two passes: an unpaid cancel can lose to the payment webhook confirming
+    // the booking. The second pass re-reads and takes the refund path.
+    const MAX_CANCEL_ATTEMPTS = 2;
+    for (let attempt = 1; attempt <= MAX_CANCEL_ATTEMPTS; attempt++) {
+      if (booking.status === "COMPLETED") {
+        throw new AppError(400, "Cannot cancel completed booking");
+      }
+
+      if (booking.status === "CANCELLED") {
+        return { booking, cancellation: null };
+      }
+
+      // Snapshot policy to avoid drift if constants change.
+      const policy = calculateRefundPolicy(booking.checkIn);
+      hoursUntilCheckIn = policy.hoursUntilCheckIn;
+      refundPercent = policy.refundPercent;
+      refundAmount = computeRefundAmount(booking.totalPrice, refundPercent);
+      // REFUND_PROCESSING means an earlier attempt took the SUCCESS->PROCESSING
+      // step and then died; the retry must replay the refund, not bare-cancel.
+      hasCapturedPayment =
+        booking.payment?.status === "SUCCESS" || booking.payment?.status === "REFUND_PROCESSING";
+
+      logger.info(
+        {
+          bookingId: id,
+          cancelledBy: role.toLowerCase(),
+          refundPercent,
+          refundAmount: refundAmount.toNumber(),
+          hoursUntilCheckIn: Math.round(hoursUntilCheckIn),
+          refundPolicy: {
+            fullRefundAfterHours: REFUND_POLICY.fullRefundAfterHours,
+            partialRefundAfterHours: REFUND_POLICY.partialRefundAfterHours,
+            partialRefundPercent: REFUND_POLICY.partialRefundPercent,
+          },
         },
-      },
-      "Cancellation policy applied",
-    );
+        "Cancellation policy applied",
+      );
 
-    const cancelled =
-      refundPercent > 0 && hasCapturedPayment
-        ? await this.cancelPaidBookingWithRefund(
-            booking,
-            userId,
-            role,
-            refundPercent,
-            refundAmount,
-            cancelActor,
-          )
-        : await prisma.booking.update({
-            where: { id },
-            data: {
-              status: "CANCELLED",
-              cancelledBy: cancelActor,
-              // Paid booking cancelled inside the no-refund window: the full
-              // amount is still owed to the host, so the payout stays alive.
-              payoutStatus: booking.payment?.status === "SUCCESS" ? "READY" : "CANCELLED",
-            },
-            include: { property: true },
-          });
+      if (refundPercent > 0 && hasCapturedPayment) {
+        cancelled = await this.cancelPaidBookingWithRefund(
+          booking,
+          userId,
+          role,
+          refundPercent,
+          refundAmount,
+          cancelActor,
+        );
+        break;
+      }
+
+      // Guarded by the status we read: if the webhook confirmed the booking in
+      // between, this matches nothing instead of cancelling a paid stay
+      // without refunding it.
+      const { count } = await prisma.booking.updateMany({
+        where: { id, status: booking.status },
+        data: {
+          status: "CANCELLED",
+          cancelledBy: cancelActor,
+          // Paid booking cancelled inside the no-refund window: the full
+          // amount is still owed to the host, so the payout stays alive.
+          payoutStatus: booking.payment?.status === "SUCCESS" ? "READY" : "CANCELLED",
+        },
+      });
+
+      if (count > 0) {
+        cancelled = await prisma.booking.findUniqueOrThrow({
+          where: { id },
+          include: { property: true },
+        });
+        break;
+      }
+
+      if (attempt < MAX_CANCEL_ATTEMPTS) {
+        const fresh = await loadBooking();
+        if (!fresh) {
+          throw new AppError(404, "Booking not found");
+        }
+        booking = fresh;
+      }
+    }
+
+    if (!cancelled) {
+      throw new AppError(409, "Booking changed while cancelling. Please try again.");
+    }
 
     // Release any uncaptured authorization (unpaid booking cancelled while a
     // checkout was open); captured payments went through the refund path above.
