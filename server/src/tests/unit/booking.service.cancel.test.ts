@@ -283,7 +283,8 @@ describe("BookingService.cancel", () => {
     } as any;
 
     mockPrisma.booking.findUnique.mockResolvedValue(booking);
-    mockPrisma.booking.update.mockResolvedValue(cancelledBooking);
+    (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 1 });
+    mockPrisma.booking.findUniqueOrThrow.mockResolvedValue(cancelledBooking);
     (mockPrisma.user.findFirst as any)
       .mockResolvedValueOnce({
         email: "guest2@test.com",
@@ -305,11 +306,10 @@ describe("BookingService.cancel", () => {
     expect(mockPrisma.payment.updateMany).not.toHaveBeenCalled();
     // No refund issued: the host is still owed the full captured amount, so
     // the payout must stay alive (READY), not be cancelled.
-    expect(mockPrisma.booking.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: { status: "CANCELLED", cancelledBy: "GUEST", payoutStatus: "READY" },
-      }),
-    );
+    expect(mockPrisma.booking.updateMany).toHaveBeenCalledWith({
+      where: { id: "booking-2", status: "CONFIRMED" },
+      data: { status: "CANCELLED", cancelledBy: "GUEST", payoutStatus: "READY" },
+    });
     // Fire-and-forget email chain needs a few microtask ticks to settle.
     for (let i = 0; i < 5; i++) await Promise.resolve();
     expect(mockEmailQueue.add).toHaveBeenCalledWith(
@@ -371,14 +371,205 @@ describe("BookingService.cancel", () => {
     // Payment records the refunded share so disbursement can net it out.
     expect(mockPrisma.payment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ status: "REFUNDED", refundedAmount: 100 }),
+        data: expect.objectContaining({ status: "REFUNDED" }),
       }),
     );
+    const finalizeCall = (mockPrisma.payment.updateMany as any).mock.calls.find(
+      ([arg]: any) => arg.data.status === "REFUNDED",
+    )[0];
+    expect(finalizeCall.data.refundedAmount.toFixed(2)).toBe("100.00");
     // Host is still owed the retained 50%, so the payout stays alive.
     expect(mockPrisma.booking.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "CANCELLED", payoutStatus: "READY" }),
       }),
     );
+  });
+
+  it("rounds the Stripe amount and stored refund from the same decimal", async () => {
+    const now = Date.now();
+
+    const booking = {
+      id: "booking-cents",
+      userId: "guest-1",
+      propertyId: "property-1",
+      checkIn: new Date(now + 30 * 60 * 60 * 1000),
+      checkOut: new Date(now + 54 * 60 * 60 * 1000),
+      totalPrice: new Prisma.Decimal("333.33"),
+      status: "CONFIRMED",
+      payoutStatus: "PENDING",
+      property: { id: "property-1", ownerId: "host-1", title: "Test Property" },
+      user: { email: "guest@test.com" },
+      payment: {
+        id: "payment-cents",
+        bookingId: "booking-cents",
+        amount: new Prisma.Decimal("333.33"),
+        currency: "USD",
+        status: "SUCCESS",
+        transactionId: "pi_cents",
+        metadata: null,
+      },
+    } as any;
+
+    mockPrisma.booking.findUnique.mockResolvedValue(booking);
+    (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });
+    mockStripe.refunds.create.mockResolvedValue({ id: "re_cents" } as any);
+    mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma));
+    mockPrisma.booking.update.mockResolvedValue({ ...booking, status: "CANCELLED" } as any);
+    mockEmailQueue.add.mockResolvedValue(undefined as never);
+
+    const result = await BookingService.cancel("booking-cents", "guest-1", "USER");
+
+    expect(mockStripe.refunds.create).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 16667 }),
+      expect.anything(),
+    );
+    const finalizeCall = (mockPrisma.payment.updateMany as any).mock.calls.find(
+      ([arg]: any) => arg.data.status === "REFUNDED",
+    )[0];
+    expect(finalizeCall.data.refundedAmount.toFixed(2)).toBe("166.67");
+    expect(result.cancellation!.refundAmount).toBe(166.67);
+  });
+
+  it("replays the refund with the same idempotency key when payment is stuck in REFUND_PROCESSING", async () => {
+    const now = Date.now();
+
+    const booking = {
+      id: "booking-recover",
+      userId: "guest-1",
+      propertyId: "property-1",
+      checkIn: new Date(now + 10 * 24 * 60 * 60 * 1000),
+      checkOut: new Date(now + 13 * 24 * 60 * 60 * 1000),
+      totalPrice: new Prisma.Decimal("300.00"),
+      status: "CONFIRMED",
+      payoutStatus: "PENDING",
+      property: { id: "property-1", ownerId: "host-1", title: "Test Property" },
+      user: { email: "guest@test.com" },
+      payment: {
+        id: "payment-recover",
+        bookingId: "booking-recover",
+        amount: new Prisma.Decimal("300.00"),
+        currency: "USD",
+        status: "REFUND_PROCESSING",
+        transactionId: "pi_recover",
+        metadata: null,
+      },
+    } as any;
+
+    mockPrisma.booking.findUnique.mockResolvedValue(booking);
+    // SUCCESS -> REFUND_PROCESSING guard misses (already processing), finalize hits.
+    (mockPrisma.payment.updateMany as any)
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+    (mockPrisma.payment.findUnique as any).mockResolvedValue({ status: "REFUND_PROCESSING" });
+    mockStripe.refunds.create.mockResolvedValue({ id: "re_recover" } as any);
+    mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma));
+    mockPrisma.booking.update.mockResolvedValue({
+      ...booking,
+      status: "CANCELLED",
+      payoutStatus: "CANCELLED",
+    } as any);
+    mockEmailQueue.add.mockResolvedValue(undefined as never);
+
+    const result = await BookingService.cancel("booking-recover", "guest-1", "USER");
+
+    expect(result.booking.status).toBe("CANCELLED");
+    expect(mockStripe.refunds.create).toHaveBeenCalledTimes(1);
+    expect(mockStripe.refunds.create).toHaveBeenCalledWith(
+      expect.objectContaining({ payment_intent: "pi_recover", amount: 30000 }),
+      { idempotencyKey: "booking_cancel_refund_payment-recover" },
+    );
+    expect(mockPrisma.payment.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "REFUNDED" }),
+      }),
+    );
+    expect(mockPrisma.booking.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("falls into the refund path when an unpaid cancel loses the race to a confirm", async () => {
+    const now = Date.now();
+
+    const unpaid = {
+      id: "booking-race",
+      userId: "guest-1",
+      propertyId: "property-1",
+      checkIn: new Date(now + 10 * 24 * 60 * 60 * 1000),
+      checkOut: new Date(now + 13 * 24 * 60 * 60 * 1000),
+      totalPrice: new Prisma.Decimal("300.00"),
+      status: "PENDING",
+      payoutStatus: "PENDING",
+      property: { id: "property-1", ownerId: "host-1", title: "Test Property" },
+      user: { email: "guest@test.com" },
+      payment: {
+        id: "payment-race",
+        bookingId: "booking-race",
+        amount: new Prisma.Decimal("300.00"),
+        currency: "USD",
+        status: "PENDING",
+        transactionId: "pi_race",
+        metadata: null,
+      },
+    } as any;
+    const confirmed = {
+      ...unpaid,
+      status: "CONFIRMED",
+      payment: { ...unpaid.payment, status: "SUCCESS" },
+    } as any;
+
+    mockPrisma.booking.findUnique.mockResolvedValueOnce(unpaid).mockResolvedValueOnce(confirmed);
+    // The webhook confirmed the booking between our read and our write.
+    (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 0 });
+    (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });
+    mockStripe.refunds.create.mockResolvedValue({ id: "re_race" } as any);
+    mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma));
+    mockPrisma.booking.update.mockResolvedValue({
+      ...confirmed,
+      status: "CANCELLED",
+      payoutStatus: "CANCELLED",
+    } as any);
+    mockEmailQueue.add.mockResolvedValue(undefined as never);
+
+    const result = await BookingService.cancel("booking-race", "guest-1", "USER");
+
+    expect(mockPrisma.booking.updateMany).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.booking.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "booking-race", status: "PENDING" } }),
+    );
+    expect(mockStripe.refunds.create).toHaveBeenCalledWith(
+      expect.objectContaining({ payment_intent: "pi_race", amount: 30000 }),
+      { idempotencyKey: "booking_cancel_refund_payment-race" },
+    );
+    expect(result.booking.status).toBe("CANCELLED");
+    expect(result.cancellation!.refundPercent).toBe(100);
+  });
+
+  it("returns an already-cancelled booking when the racing write was another cancel", async () => {
+    const now = Date.now();
+
+    const unpaid = {
+      id: "booking-double",
+      userId: "guest-1",
+      propertyId: "property-1",
+      checkIn: new Date(now + 10 * 24 * 60 * 60 * 1000),
+      checkOut: new Date(now + 13 * 24 * 60 * 60 * 1000),
+      totalPrice: new Prisma.Decimal("300.00"),
+      status: "PENDING",
+      payoutStatus: "PENDING",
+      property: { id: "property-1", ownerId: "host-1", title: "Test Property" },
+      user: { email: "guest@test.com" },
+      payment: null,
+    } as any;
+
+    mockPrisma.booking.findUnique
+      .mockResolvedValueOnce(unpaid)
+      .mockResolvedValueOnce({ ...unpaid, status: "CANCELLED" } as any);
+    (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 0 });
+
+    const result = await BookingService.cancel("booking-double", "guest-1", "USER");
+
+    expect(result.booking.status).toBe("CANCELLED");
+    expect(result.cancellation).toBeNull();
+    expect(mockStripe.refunds.create).not.toHaveBeenCalled();
   });
 });
