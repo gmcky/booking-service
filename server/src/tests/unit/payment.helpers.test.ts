@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { calculateRefundPolicy } from "../../modules/payments/payment.helpers.js";
+import { Prisma } from "@prisma/client";
+import {
+  calculateRefundPolicy,
+  computeRefundAmount,
+  toStripeCents,
+} from "../../modules/payments/payment.helpers.js";
 
 const HOUR = 60 * 60 * 1000;
 const MINUTE = 60 * 1000;
@@ -111,5 +116,43 @@ describe("calculateRefundPolicy", () => {
       hoursUntilCheckIn: 121,
       msUntilCheckIn: 5 * 24 * HOUR + HOUR,
     });
+  });
+});
+
+describe("computeRefundAmount", () => {
+  it("rounds 50% of 333.33 up to 166.67", () => {
+    const amount = computeRefundAmount(new Prisma.Decimal("333.33"), 50);
+
+    expect(amount.toFixed(2)).toBe("166.67");
+    expect(toStripeCents(amount)).toBe(16667);
+  });
+
+  it("returns zero for 0%", () => {
+    const amount = computeRefundAmount(new Prisma.Decimal("333.33"), 0);
+
+    expect(amount.toFixed(2)).toBe("0.00");
+    expect(toStripeCents(amount)).toBe(0);
+  });
+
+  it("returns the full total for 100%", () => {
+    const amount = computeRefundAmount(new Prisma.Decimal("333.33"), 100);
+
+    expect(amount.toFixed(2)).toBe("333.33");
+    expect(toStripeCents(amount)).toBe(33333);
+  });
+
+  it("rounds a half cent up (0.005 -> 0.01)", () => {
+    // 50% of 0.01 is 0.005: HALF_UP gives 0.01, banker's rounding would give 0.00.
+    expect(computeRefundAmount(new Prisma.Decimal("0.01"), 50).toFixed(2)).toBe("0.01");
+    // 50% of 10.01 is 5.005, which float math lands below the half and rounds down.
+    expect(computeRefundAmount(new Prisma.Decimal("10.01"), 50).toFixed(2)).toBe("5.01");
+  });
+});
+
+describe("toStripeCents", () => {
+  it("converts without float drift", () => {
+    // 1.15 * 100 is 114.99999999999999 in floats; Math.round hides it, truncation would not.
+    expect(toStripeCents(new Prisma.Decimal("1.15"))).toBe(115);
+    expect(toStripeCents(new Prisma.Decimal("0.29"))).toBe(29);
   });
 });

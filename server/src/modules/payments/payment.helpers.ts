@@ -1,3 +1,5 @@
+import { Prisma } from "@prisma/client";
+
 export { formatDate } from "../../shared/utils/date.helpers.js";
 export {
   getMetadataObject,
@@ -12,6 +14,17 @@ export const REFUND_POLICY = {
   partialRefundAfterHours: 24,
   partialRefundPercent: 50,
 } as const;
+
+// Refund math stays in Decimal end to end: float `total * percent / 100` lands on
+// 166.66499... for a 333.33 total and Stripe would be told 16666 while the DB
+// stored 166.67.
+export function computeRefundAmount(total: Prisma.Decimal, percent: number): Prisma.Decimal {
+  return total.mul(percent).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+}
+
+export function toStripeCents(amount: Prisma.Decimal): number {
+  return amount.mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber();
+}
 
 export function toFiniteNumber(value: unknown): number | null {
   const parsed =
