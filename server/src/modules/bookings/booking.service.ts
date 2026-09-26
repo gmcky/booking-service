@@ -12,6 +12,8 @@ import { calculateNights, formatDate } from "../../shared/utils/date.helpers.js"
 import { getBookingRole } from "./booking.helpers.js";
 import {
   calculateRefundPolicy,
+  computeRefundAmount,
+  toStripeCents,
   REFUND_POLICY,
   getAuditObject,
   getMetadataObject,
@@ -551,14 +553,18 @@ export class BookingService {
     const policy = calculateRefundPolicy(booking.checkIn);
     const hoursUntilCheckIn = policy.hoursUntilCheckIn;
     const refundPercent = policy.refundPercent;
-    const refundAmount = (Number(booking.totalPrice) * refundPercent) / 100;
+    const refundAmount = computeRefundAmount(booking.totalPrice, refundPercent);
+    // REFUND_PROCESSING means an earlier attempt took the SUCCESS->PROCESSING
+    // step and then died; the retry must replay the refund, not bare-cancel.
+    const hasCapturedPayment =
+      booking.payment?.status === "SUCCESS" || booking.payment?.status === "REFUND_PROCESSING";
 
     logger.info(
       {
         bookingId: id,
         cancelledBy: role.toLowerCase(),
         refundPercent,
-        refundAmount,
+        refundAmount: refundAmount.toNumber(),
         hoursUntilCheckIn: Math.round(hoursUntilCheckIn),
         refundPolicy: {
           fullRefundAfterHours: REFUND_POLICY.fullRefundAfterHours,
@@ -570,7 +576,7 @@ export class BookingService {
     );
 
     const cancelled =
-      refundPercent > 0 && booking.payment?.status === "SUCCESS"
+      refundPercent > 0 && hasCapturedPayment
         ? await this.cancelPaidBookingWithRefund(
             booking,
             userId,
@@ -602,7 +608,7 @@ export class BookingService {
     if (
       cancelActor === "GUEST" &&
       refundPercent > 0 &&
-      booking.payment?.status === "SUCCESS" &&
+      hasCapturedPayment &&
       booking.user.email !== DEMO_USER_EMAIL
     ) {
       await this.recordRefundedCancellation(userId);
@@ -626,7 +632,7 @@ export class BookingService {
       booking: cancelled,
       cancellation: {
         refundPercent,
-        refundAmount,
+        refundAmount: refundAmount.toNumber(),
         hoursUntilCheckIn,
         policy: {
           fullRefundAfterHours: REFUND_POLICY.fullRefundAfterHours,
@@ -828,11 +834,11 @@ export class BookingService {
     cancelledByUserId: string,
     cancelledByRole: string,
     refundPercent: number,
-    refundAmount: number,
+    refundAmount: Prisma.Decimal,
     cancelActor: "GUEST" | "ADMIN",
   ) {
     const payment = booking.payment;
-    if (!payment || payment.status !== "SUCCESS") {
+    if (!payment || (payment.status !== "SUCCESS" && payment.status !== "REFUND_PROCESSING")) {
       throw new AppError(400, "Booking is not eligible for direct refund");
     }
 
@@ -886,7 +892,7 @@ export class BookingService {
         stripeRefund = await stripe.refunds.create(
           {
             payment_intent: payment.transactionId,
-            amount: Math.round(refundAmount * 100),
+            amount: toStripeCents(refundAmount),
             metadata: {
               paymentId: payment.id,
               bookingId: booking.id,
@@ -927,7 +933,7 @@ export class BookingService {
                   cancelledBy: cancelledByUserId,
                   cancelledByRole,
                   refundPercent,
-                  refundAmount,
+                  refundAmount: refundAmount.toNumber(),
                 },
               },
               stripePayload: {
