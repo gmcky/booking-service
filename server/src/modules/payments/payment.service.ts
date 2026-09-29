@@ -8,9 +8,7 @@ import { enqueueManualPayoutLifecycleJob } from "../../shared/queues/payout.queu
  */
 export class PaymentService {
   static createIntent = PaymentIntentService.createIntent.bind(PaymentIntentService);
-  static create = PaymentIntentService.create.bind(PaymentIntentService);
   static getById = PaymentIntentService.getById.bind(PaymentIntentService);
-  static process = PaymentIntentService.process.bind(PaymentIntentService);
 
   static requestRefund = PaymentRefundService.requestRefund.bind(PaymentRefundService);
   static approveRefund = PaymentRefundService.approveRefund.bind(PaymentRefundService);

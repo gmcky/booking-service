@@ -3,9 +3,7 @@ import { AppError } from "../../shared/middlewares/error.handler.js";
 import { logger } from "../../shared/lib/logger.js";
 import { stripe } from "../../shared/lib/stripe.js";
 import { env } from "../../config/env.js";
-import { emailQueue } from "../../shared/queues/email.queue.js";
-import { formatDate } from "./payment.helpers.js";
-import type { CreatePaymentInput, CreatePaymentIntentInput } from "./payment.types.js";
+import type { CreatePaymentIntentInput } from "./payment.types.js";
 
 export class PaymentIntentService {
   /**
@@ -129,45 +127,6 @@ export class PaymentIntentService {
     return { clientSecret: paymentIntent.client_secret };
   }
 
-  // TODO:   enforce PENDING booking status guard.
-  // TODO:   replace legacy create with PaymentIntent-first flow.
-  // TODO:   persist provider intent id for webhook reconciliation.
-  /**
-   * Legacy fallback flow for direct payment record creation.
-   */
-  static async create(data: CreatePaymentInput, userId: string) {
-    if (data.provider !== "STRIPE") {
-      throw new AppError(400, `Unsupported payment provider: ${data.provider}`);
-    }
-
-    const booking = await prisma.booking.findUnique({
-      where: { id: data.bookingId },
-      include: { payment: true },
-    });
-
-    if (!booking) {
-      throw new AppError(404, "Booking not found");
-    }
-
-    if (booking.userId !== userId) {
-      throw new AppError(403, "Not authorized");
-    }
-
-    if (booking.payment) {
-      throw new AppError(409, "Payment already exists for this booking");
-    }
-
-    return prisma.payment.create({
-      data: {
-        bookingId: data.bookingId,
-        amount: booking.totalPrice,
-        currency: data.currency || "USD",
-        provider: data.provider,
-        status: "PENDING",
-      },
-    });
-  }
-
   /**
    * Read path for payment details scoped to booking owner.
    */
@@ -193,90 +152,5 @@ export class PaymentIntentService {
 
     const { metadata: _metadata, ...paymentWithoutMetadata } = payment;
     return paymentWithoutMetadata;
-  }
-
-  // TODO:   verify provider state before marking SUCCESS.
-  /**
-   * Manual override path; intended only for test/ops intervention.
-   */
-  static async process(id: string, userId: string, userRole: string) {
-    if (userRole !== "ADMIN") {
-      throw new AppError(403, "Not authorized");
-    }
-
-    const payment = await prisma.payment.findUnique({
-      where: { id },
-      select: { id: true, status: true, bookingId: true, amount: true, currency: true },
-    });
-
-    if (!payment) {
-      throw new AppError(404, "Payment not found");
-    }
-
-    if (payment.status !== "PENDING") {
-      throw new AppError(400, "Payment already processed");
-    }
-
-    // Bypasses provider-state checks; isolate from normal prod flow.
-    logger.warn({ paymentId: id, userId }, "Manual payment process override used");
-
-    const updatedPayment = await prisma.$transaction(async (tx) => {
-      const p = await tx.payment.update({
-        where: { id },
-        data: { status: "SUCCESS" },
-      });
-
-      await tx.booking.update({
-        where: { id: payment.bookingId },
-        data: { status: "CONFIRMED" },
-      });
-
-      return p;
-    });
-
-    const booking = await prisma.booking.findUnique({
-      where: { id: payment.bookingId },
-      include: {
-        user: { select: { email: true, firstName: true, lastName: true } },
-        property: {
-          select: {
-            title: true,
-            owner: { select: { email: true, firstName: true } },
-          },
-        },
-      },
-    });
-
-    if (booking) {
-      const amountPaid = Number(payment.amount);
-
-      await emailQueue.add("payment-success-guest", {
-        paymentId: id,
-        bookingId: booking.id,
-        guestEmail: booking.user.email,
-        guestFirstName: booking.user.firstName,
-        propertyTitle: booking.property.title,
-        checkIn: formatDate(booking.checkIn),
-        checkOut: formatDate(booking.checkOut),
-        amountPaid,
-        currency: payment.currency,
-      });
-
-      await emailQueue.add("payment-success-host", {
-        paymentId: id,
-        bookingId: booking.id,
-        hostEmail: booking.property.owner.email,
-        hostFirstName: booking.property.owner.firstName,
-        propertyTitle: booking.property.title,
-        guestFirstName: booking.user.firstName,
-        guestLastName: booking.user.lastName,
-        checkIn: formatDate(booking.checkIn),
-        checkOut: formatDate(booking.checkOut),
-        amountPaid,
-        currency: payment.currency,
-      });
-    }
-
-    return updatedPayment;
   }
 }

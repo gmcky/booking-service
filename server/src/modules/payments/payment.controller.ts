@@ -5,18 +5,6 @@ import { PaymentService } from "./payment.service.js";
 import type { RequestRefundInput, RejectRefundInput } from "./payment.types.js";
 
 /**
- * @route POST /api/v1/payments
- * @access Private
- * @security Bearer token required.
- * @body { bookingId, currency? }
- */
-export async function createPayment(req: AuthenticatedRequest, res: Response) {
-  const userId = req.user!.id;
-  const payment = await PaymentService.create(req.body, userId);
-  res.status(201).json(payment);
-}
-
-/**
  * @route GET /api/v1/payments/:id
  * @access Private
  * @security Bearer token required.
@@ -25,20 +13,6 @@ export async function getPaymentById(req: AuthenticatedRequest, res: Response) {
   const id = getIdParam(req);
   const userId = req.user!.id;
   const payment = await PaymentService.getById(id, userId);
-  res.json(payment);
-}
-
-/**
- * @route POST /api/v1/payments/:id/process
- * @access Private (admin)
- * @security Bearer token required + ADMIN role.
- * @deprecated Use webhook for production
- */
-export async function processPayment(req: AuthenticatedRequest, res: Response) {
-  const id = getIdParam(req);
-  const requesterId = req.user!.id;
-  const requesterRole = req.user!.role;
-  const payment = await PaymentService.process(id, requesterId, requesterRole);
   res.json(payment);
 }
 

@@ -14,10 +14,6 @@ vi.mock("../../shared/lib/stripe.js", () => ({
   },
 }));
 
-vi.mock("../../shared/queues/email.queue.js", () => ({
-  emailQueue: { add: vi.fn() },
-}));
-
 vi.mock("../../config/env.js", () => ({
   env: { STRIPE_SECRET_KEY: "sk_test_key" },
 }));

@@ -3,12 +3,6 @@ import { sanitizeString } from "../../shared/utils/sanitize.js";
 
 const sanitizedReasonSchema = z.string().trim().min(1).max(1000).transform(sanitizeString);
 
-export const createPaymentSchema = z.object({
-  bookingId: z.string().uuid(),
-  provider: z.enum(["STRIPE"]),
-  currency: z.string().length(3).default("USD"),
-});
-
 export const createPaymentIntentSchema = z.object({
   bookingId: z.string().uuid(),
 });

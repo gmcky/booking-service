@@ -5,7 +5,6 @@ import { asyncHandler } from "../../shared/utils/async.handler.js";
 import * as paymentController from "./payment.controller.js";
 import {
   createPaymentIntentSchema,
-  createPaymentSchema,
   requestRefundSchema,
   rejectRefundSchema,
 } from "./payment.validators.js";
@@ -35,40 +34,6 @@ paymentRouter.post(
   asyncHandler(paymentController.handleWebhook),
 );
 paymentRouter.use(authenticate);
-
-/**
- * @openapi
- * /payments:
- *   post:
- *     tags: [Payments]
- *     summary: Create payment record for a booking
- *     security: [{ bearerAuth: [] }]
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [bookingId, provider]
- *             properties:
- *               bookingId: { type: string, format: uuid }
- *               provider: { type: string, enum: [STRIPE] }
- *               currency: { type: string, default: USD, minLength: 3, maxLength: 3 }
- *     responses:
- *       201:
- *         description: Payment created
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/Payment'
- *       400: { $ref: '#/components/responses/ValidationError' }
- *       401: { $ref: '#/components/responses/Unauthorized' }
- */
-paymentRouter.post(
-  "/",
-  validate(createPaymentSchema),
-  asyncHandler(paymentController.createPayment),
-);
 
 /**
  * @openapi
@@ -154,33 +119,6 @@ paymentRouter.post(
  *       404: { $ref: '#/components/responses/NotFound' }
  */
 paymentRouter.get("/:id", asyncHandler(paymentController.getPaymentById));
-
-/**
- * @openapi
- * /payments/{id}/process:
- *   post:
- *     tags: [Payments]
- *     summary: Manual processing override (ADMIN, bypasses provider state check)
- *     security: [{ bearerAuth: [] }]
- *     parameters:
- *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
- *     responses:
- *       200:
- *         description: Payment marked processed
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/Payment'
- *       401: { $ref: '#/components/responses/Unauthorized' }
- *       403: { $ref: '#/components/responses/Forbidden' }
- *       404: { $ref: '#/components/responses/NotFound' }
- */
-// Manual override endpoint: ADMIN-only because it bypasses provider-state checks.
-paymentRouter.post(
-  "/:id/process",
-  authorize("ADMIN"),
-  asyncHandler(paymentController.processPayment),
-);
 
 /**
  * @openapi
