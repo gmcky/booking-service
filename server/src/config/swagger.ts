@@ -1123,9 +1123,8 @@ export const swaggerOptions: Options = {
                 properties: {
                   startDate: { type: "string", format: "date-time" },
                   endDate: { type: "string", format: "date-time" },
-                  reason: { type: "string", nullable: true },
                 },
-                required: ["startDate", "endDate", "reason"],
+                required: ["startDate", "endDate"],
               },
             },
           },
