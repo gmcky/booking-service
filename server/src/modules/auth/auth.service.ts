@@ -460,7 +460,7 @@ export class AuthService {
 
       // Cap active sessions to prevent unbounded growth.
       const tokensToPrune = await tx.refreshToken.findMany({
-        where: { userId: user.id },
+        where: { userId: user.id, revokedAt: null },
         orderBy: { createdAt: "desc" },
         skip: 5,
         select: { id: true },
@@ -535,34 +535,36 @@ export class AuthService {
     });
 
     if (!storedToken) {
-      // Token missing from DB usually indicates rotation race or reuse.
-      await prisma.refreshToken.deleteMany({ where: { userId } });
-      logger.warn(
+      // Already pruned (session cap, password reset, suspension): the client
+      // wants to be logged out and nothing is left to revoke.
+      logger.info(
         { userId, jti, ip: meta?.ip, userAgent: meta?.userAgent },
-        "Logout failed: refresh token reuse detected (missing stored token)",
+        "Logout: no stored session, nothing to revoke",
       );
-      throw new AppError(401, "Invalid refresh token");
+      return;
     }
 
     const isMatch = this.hashToken(refreshToken) === storedToken.tokenHash;
     if (!isMatch) {
-      await prisma.refreshToken.deleteMany({
-        where: { userId: storedToken.userId },
-      });
+      await this.revokeFamily(storedToken.familyId);
       logger.warn(
         {
           userId: storedToken.userId,
           jti,
+          familyId: storedToken.familyId,
           ip: meta?.ip,
           userAgent: meta?.userAgent,
         },
-        "Logout failed: refresh token hash mismatch (reuse)",
+        "Logout failed: refresh token hash mismatch — family revoked",
       );
       throw new AppError(401, "Invalid refresh token");
     }
 
     await prisma.$transaction([
-      prisma.refreshToken.delete({ where: { id: storedToken.id } }),
+      prisma.refreshToken.updateMany({
+        where: { id: storedToken.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
       prisma.refreshToken.deleteMany({
         where: {
           userId: storedToken.userId,
@@ -626,11 +628,11 @@ export class AuthService {
     });
 
     if (!storedToken) {
-      // Reuse signal: missing jti on refresh triggers full session revocation.
-      await prisma.refreshToken.deleteMany({ where: { userId } });
+      // No row means the session was pruned (cap, password reset, suspension),
+      // not that a live token was replayed. Nothing to revoke.
       logger.warn(
         { userId, jti, ip: meta?.ip, userAgent: meta?.userAgent },
-        "Refresh token reuse detected — all sessions revoked",
+        "Refresh token rejected: no stored session",
       );
       throw new AppError(401, "Invalid refresh token");
     }
@@ -646,6 +648,25 @@ export class AuthService {
       throw new AppError(401, "Invalid refresh token");
     }
 
+    const isMatch = this.hashToken(refreshToken) === storedToken.tokenHash;
+    if (!isMatch) {
+      await this.revokeFamily(storedToken.familyId);
+      logger.warn(
+        { userId, jti, familyId: storedToken.familyId, ip: meta?.ip, userAgent: meta?.userAgent },
+        "Refresh token rejected: hash mismatch — family revoked",
+      );
+      throw new AppError(401, "Invalid refresh token");
+    }
+
+    if (storedToken.revokedAt) {
+      await this.revokeFamily(storedToken.familyId);
+      logger.warn(
+        { userId, jti, familyId: storedToken.familyId, ip: meta?.ip, userAgent: meta?.userAgent },
+        "Refresh token reuse detected — family revoked",
+      );
+      throw new AppError(401, "Invalid refresh token");
+    }
+
     // Defensive cleanup for JWTs that outlived DB records.
     if (storedToken.expiresAt < new Date()) {
       await prisma.refreshToken.delete({ where: { id: storedToken.id } });
@@ -654,18 +675,6 @@ export class AuthService {
         "Refresh token rejected: expired (DB record)",
       );
       throw new AppError(401, "Refresh token expired");
-    }
-
-    const isMatch = this.hashToken(refreshToken) === storedToken.tokenHash;
-    if (!isMatch) {
-      await prisma.refreshToken.deleteMany({
-        where: { userId: storedToken.userId },
-      });
-      logger.warn(
-        { userId, jti, ip: meta?.ip, userAgent: meta?.userAgent },
-        "Refresh token rejected: hash mismatch — all sessions revoked",
-      );
-      throw new AppError(401, "Invalid refresh token");
     }
 
     const user = storedToken.user;
@@ -678,7 +687,10 @@ export class AuthService {
     const tokenHash = this.hashToken(newRefreshToken);
 
     await prisma.$transaction(async (tx) => {
-      await tx.refreshToken.delete({ where: { id: storedToken.id } });
+      await tx.refreshToken.update({
+        where: { id: storedToken.id },
+        data: { revokedAt: new Date(), replacedByJti: newJti },
+      });
 
       await tx.refreshToken.create({
         data: {
@@ -800,6 +812,15 @@ export class AuthService {
 
   private static hashToken(token: string): string {
     return crypto.createHash("sha256").update(token).digest("hex");
+  }
+
+  // Marks every live row of one login chain; other devices of the same user
+  // keep their sessions.
+  private static async revokeFamily(familyId: string): Promise<void> {
+    await prisma.refreshToken.updateMany({
+      where: { familyId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
   }
 
   // Fixed-window lockout key; TTL anchored to first failure (non-sliding window).
