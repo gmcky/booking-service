@@ -192,18 +192,26 @@ enum PayoutStatus {
 }
 
 model RefreshToken {
-  id        String   @id @default(uuid())
-  tokenHash String   @unique
-  jti       String   @unique
-  userId    String
-  expiresAt DateTime
-  ip        String?
-  userAgent String?
-  createdAt DateTime @default(now())
+  id            String    @id @default(uuid())
+  tokenHash     String    @unique
+  jti           String    @unique
+  userId        String
+  // One login = one family. Rotation keeps it, so a replay revokes a single
+  // device chain instead of every session of the user.
+  familyId      String
+  expiresAt     DateTime
+  // Rotated and logged-out rows are kept so a replay can be told apart from a
+  // token that was never issued (or was pruned).
+  revokedAt     DateTime?
+  replacedByJti String?
+  ip            String?
+  userAgent     String?
+  createdAt     DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([familyId])
   @@index([expiresAt])
   @@map("refresh_tokens")
 }
