@@ -110,7 +110,7 @@ describe("Auth refresh token rotation integration", () => {
     await prisma.user.deleteMany();
   });
 
-  it("login -> refresh rotates token, old token reuse returns 401 and revokes sessions", async () => {
+  it("login -> refresh rotates the token and keeps the old row as revoked", async () => {
     const email = `login-rotation-${Date.now()}@example.com`;
     const password = "S3cure!Passw0rd#2026";
 
@@ -129,12 +129,10 @@ describe("Auth refresh token rotation integration", () => {
       password,
     });
 
-    // 1. login -> receives refresh token (in cookie)
     expect(loginResponse.status).toBe(200);
     expect(loginResponse.body.accessToken).toEqual(expect.any(String));
     const initialRefreshToken = getCookieValue(loginResponse.headers["set-cookie"], "refreshToken");
 
-    // 2. refresh -> receives new access token + rotated refresh token
     const refreshResponse = await request(app)
       .post("/api/v1/auth/refresh")
       .set("Cookie", `refreshToken=${initialRefreshToken}`)
@@ -148,23 +146,15 @@ describe("Auth refresh token rotation integration", () => {
     );
     expect(rotatedRefreshToken).not.toBe(initialRefreshToken);
 
-    // 3. old refresh token reuse -> 401
-    const reusedOldTokenResponse = await request(app)
-      .post("/api/v1/auth/refresh")
-      .set("Cookie", `refreshToken=${initialRefreshToken}`)
-      .send();
-
-    expect(reusedOldTokenResponse.status).toBe(401);
-    expect(reusedOldTokenResponse.body).toMatchObject({
-      error: "Invalid refresh token",
-    });
-
-    // 4. all user sessions revoked after reuse detection
-    const activeTokens = await prisma.refreshToken.count({
-      where: { userId },
-    });
-
-    expect(activeTokens).toBe(0);
+    // register + login are two families; the rotated one now has a revoked
+    // predecessor pointing at its successor.
+    const rows = await prisma.refreshToken.findMany({ where: { userId } });
+    expect(rows).toHaveLength(3);
+    const revoked = rows.filter((row) => row.revokedAt !== null);
+    expect(revoked).toHaveLength(1);
+    const successor = rows.find((row) => row.jti === revoked[0]!.replacedByJti);
+    expect(successor?.familyId).toBe(revoked[0]!.familyId);
+    expect(successor?.revokedAt).toBeNull();
   });
 
   it("returns a new refresh token on successful rotation", async () => {
@@ -187,44 +177,86 @@ describe("Auth refresh token rotation integration", () => {
     expect(rotatedRefreshToken).not.toBe(initialRefreshToken);
   });
 
-  it("rejects old token after rotation and revokes all sessions", async () => {
-    const { userId, refreshToken: initialRefreshToken } = await registerAndGetRefreshToken();
+  it("replay inside the race window answers REFRESH_RACE and revokes nothing", async () => {
+    const { userId, refreshToken: tokenA } = await registerAndGetRefreshToken();
 
-    const firstRotation = await request(app)
+    const rotation = await request(app)
       .post("/api/v1/auth/refresh")
-      .set("Cookie", `refreshToken=${initialRefreshToken}`)
+      .set("Cookie", `refreshToken=${tokenA}`)
+      .send();
+    expect(rotation.status).toBe(200);
+    const tokenB = getCookieValue(rotation.headers["set-cookie"], "refreshToken");
+
+    const replay = await request(app)
+      .post("/api/v1/auth/refresh")
+      .set("Cookie", `refreshToken=${tokenA}`)
       .send();
 
-    expect(firstRotation.status).toBe(200);
+    expect(replay.status).toBe(401);
+    expect(replay.body).toMatchObject({ error: expect.any(String), code: "REFRESH_RACE" });
+    expect(await prisma.refreshToken.count({ where: { userId, revokedAt: null } })).toBe(1);
 
-    const newRefreshToken = getCookieValue(firstRotation.headers["set-cookie"], "refreshToken");
-
-    const reusedOldTokenResponse = await request(app)
+    const stillValid = await request(app)
       .post("/api/v1/auth/refresh")
-      .set("Cookie", `refreshToken=${initialRefreshToken}`)
+      .set("Cookie", `refreshToken=${tokenB}`)
       .send();
+    expect(stillValid.status).toBe(200);
+  });
 
-    expect(reusedOldTokenResponse.status).toBe(401);
-    expect(reusedOldTokenResponse.body).toMatchObject({
-      error: "Invalid refresh token",
+  it("replay after the window revokes only that family", async () => {
+    const email = `family-reuse-${Date.now()}@example.com`;
+    const password = "S3cure!Passw0rd#2026";
+
+    const registerResponse = await request(app).post("/api/v1/auth/register").send({
+      email,
+      password,
+      firstName: "Family",
+      lastName: "Reuse",
+    });
+    expect(registerResponse.status).toBe(201);
+    const userId = registerResponse.body.user.id as string;
+    const tokenA = getCookieValue(registerResponse.headers["set-cookie"], "refreshToken");
+
+    // Second device: a separate login, hence a separate family.
+    const loginResponse = await request(app).post("/api/v1/auth/login").send({ email, password });
+    expect(loginResponse.status).toBe(200);
+    const otherDeviceToken = getCookieValue(loginResponse.headers["set-cookie"], "refreshToken");
+
+    const rotation = await request(app)
+      .post("/api/v1/auth/refresh")
+      .set("Cookie", `refreshToken=${tokenA}`)
+      .send();
+    expect(rotation.status).toBe(200);
+    const tokenB = getCookieValue(rotation.headers["set-cookie"], "refreshToken");
+
+    await prisma.refreshToken.updateMany({
+      where: { userId, revokedAt: { not: null } },
+      data: { revokedAt: new Date(Date.now() - 60_000) },
     });
 
-    const usingNewTokenAfterReuse = await request(app)
+    const replay = await request(app)
       .post("/api/v1/auth/refresh")
-      .set("Cookie", `refreshToken=${newRefreshToken}`)
+      .set("Cookie", `refreshToken=${tokenA}`)
       .send();
+    expect(replay.status).toBe(401);
+    expect(replay.body).toMatchObject({ error: "Invalid refresh token" });
+    expect(replay.body.code).toBeUndefined();
 
-    expect(usingNewTokenAfterReuse.status).toBe(401);
+    const successorAfterReuse = await request(app)
+      .post("/api/v1/auth/refresh")
+      .set("Cookie", `refreshToken=${tokenB}`)
+      .send();
+    expect(successorAfterReuse.status).toBe(401);
 
-    const activeTokens = await prisma.refreshToken.count({
-      where: { userId },
-    });
-
-    expect(activeTokens).toBe(0);
+    const otherDevice = await request(app)
+      .post("/api/v1/auth/refresh")
+      .set("Cookie", `refreshToken=${otherDeviceToken}`)
+      .send();
+    expect(otherDevice.status).toBe(200);
   });
 
   it("handles concurrent refresh requests with the same token", async () => {
-    const { refreshToken: initialRefreshToken } = await registerAndGetRefreshToken();
+    const { userId, refreshToken: initialRefreshToken } = await registerAndGetRefreshToken();
 
     const [first, second] = await Promise.all([
       request(app)
@@ -237,15 +269,16 @@ describe("Auth refresh token rotation integration", () => {
         .send(),
     ]);
 
-    const statuses = [first.status, second.status];
-    const successCount = statuses.filter((status) => status === 200).length;
+    const responses = [first, second];
+    const winners = responses.filter((response) => response.status === 200);
+    const losers = responses.filter((response) => response.status !== 200);
 
-    // In a rotation race, only one request can succeed at most.
-    expect(successCount).toBeLessThanOrEqual(1);
-    expect(statuses.some((status) => status !== 200)).toBe(true);
-    expect(statuses.every((status) => [200, 401, 404].includes(status))).toBe(true);
+    // Exactly one rotation wins; the other is a race, not a reuse.
+    expect(winners).toHaveLength(1);
+    expect(losers).toHaveLength(1);
+    expect(losers[0]!.status).toBe(401);
+    expect(losers[0]!.body).toMatchObject({ code: "REFRESH_RACE" });
 
-    const remainingTokens = await prisma.refreshToken.count();
-    expect(remainingTokens).toBeLessThanOrEqual(1);
+    expect(await prisma.refreshToken.count({ where: { userId, revokedAt: null } })).toBe(1);
   });
 });
