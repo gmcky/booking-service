@@ -36,8 +36,9 @@ const EXPIRE_UNPAID_BOOKINGS_JOB_ID = "expire-unpaid-bookings-repeatable";
 
 // Rotated/logged-out refresh rows are kept for reuse detection; once they are
 // older than the grace period no replay can matter, so they are dropped.
+const PRUNE_REFRESH_TOKENS_CRON = "0 */6 * * *";
+const PRUNE_REFRESH_TOKENS_JOB_ID = "prune-refresh-tokens-repeatable";
 const REFRESH_TOKEN_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
-const REFRESH_TOKEN_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 // ---------------------------------------------------------------------------
 // Path traversal guard
@@ -124,6 +125,9 @@ async function processCleanup(job: Job<CleanupJobData, void, CleanupJobName>): P
       logger.info(result, "Unpaid booking expiry sweep complete");
       break;
     }
+    case "prune-refresh-tokens":
+      await pruneRefreshTokens();
+      break;
     default: {
       const _exhaustive: never = job.name;
       logger.warn({ name: _exhaustive }, "Unknown cleanup job name — skipping");
@@ -214,6 +218,26 @@ async function syncHostCancelAutoApproveSchedule(): Promise<void> {
   );
 }
 
+// Idempotent on startup: ensures exactly one repeatable prune job.
+async function syncPruneRefreshTokensSchedule(): Promise<void> {
+  const existing = await cleanupQueue.getRepeatableJobs();
+  const stale = existing.filter((j) => j.name === "prune-refresh-tokens");
+  for (const job of stale) {
+    await cleanupQueue.removeRepeatableByKey(job.key);
+  }
+
+  await cleanupQueue.add(
+    "prune-refresh-tokens",
+    {},
+    {
+      repeat: { pattern: PRUNE_REFRESH_TOKENS_CRON },
+      jobId: PRUNE_REFRESH_TOKENS_JOB_ID,
+    },
+  );
+
+  logger.info({ cron: PRUNE_REFRESH_TOKENS_CRON }, "Refresh token prune schedule registered");
+}
+
 // Idempotent delete, so overlapping runs from several worker processes are
 // harmless; a failure is logged and retried on the next tick.
 async function pruneRefreshTokens(): Promise<void> {
@@ -247,8 +271,6 @@ worker.on("failed", (job, error) => {
 await syncDemoCleanupSchedule();
 await syncHostCancelAutoApproveSchedule();
 await syncExpireUnpaidBookingsSchedule();
-
-await pruneRefreshTokens();
-setInterval(() => void pruneRefreshTokens(), REFRESH_TOKEN_PRUNE_INTERVAL_MS).unref();
+await syncPruneRefreshTokensSchedule();
 
 logger.info("Cleanup worker started");

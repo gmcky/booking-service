@@ -5,7 +5,8 @@ export type CleanupJobName =
   | "unlink-property-images"
   | "purge-demo-data"
   | "auto-approve-host-cancellations"
-  | "expire-unpaid-bookings";
+  | "expire-unpaid-bookings"
+  | "prune-refresh-tokens";
 
 export interface UnlinkPropertyImagesJobData {
   paths: string[];
@@ -20,11 +21,15 @@ export type AutoApproveHostCancellationsJobData = Record<string, never>;
 // Empty payload — handler reads the expiry constants and live DB state.
 export type ExpireUnpaidBookingsJobData = Record<string, never>;
 
+// Empty payload — handler applies the retention constant to live DB state.
+export type PruneRefreshTokensJobData = Record<string, never>;
+
 export type CleanupJobData =
   | UnlinkPropertyImagesJobData
   | PurgeDemoDataJobData
   | AutoApproveHostCancellationsJobData
-  | ExpireUnpaidBookingsJobData;
+  | ExpireUnpaidBookingsJobData
+  | PruneRefreshTokensJobData;
 
 export const cleanupQueue = new Queue<CleanupJobData, void, CleanupJobName>("cleanup", {
   connection: redisConnection,
