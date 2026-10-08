@@ -9,6 +9,7 @@ import "../instrument.js";
 import { Worker, type Job } from "bullmq";
 import { unlink } from "node:fs/promises";
 import { resolve, sep } from "node:path";
+import { prisma } from "../shared/lib/prisma.js";
 import { redisConnection } from "../shared/lib/redis.js";
 import { logger } from "../shared/lib/logger.js";
 import { env } from "../config/env.js";
@@ -32,6 +33,11 @@ const AUTO_APPROVE_HOST_CANCEL_JOB_ID = "auto-approve-host-cancellations-repeata
 // re-checks status per row, so overlapping runs are harmless.
 const EXPIRE_UNPAID_BOOKINGS_CRON = "*/15 * * * *";
 const EXPIRE_UNPAID_BOOKINGS_JOB_ID = "expire-unpaid-bookings-repeatable";
+
+// Rotated/logged-out refresh rows are kept for reuse detection; once they are
+// older than the grace period no replay can matter, so they are dropped.
+const REFRESH_TOKEN_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const REFRESH_TOKEN_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 // ---------------------------------------------------------------------------
 // Path traversal guard
@@ -208,6 +214,20 @@ async function syncHostCancelAutoApproveSchedule(): Promise<void> {
   );
 }
 
+// Idempotent delete, so overlapping runs from several worker processes are
+// harmless; a failure is logged and retried on the next tick.
+async function pruneRefreshTokens(): Promise<void> {
+  try {
+    const cutoff = new Date(Date.now() - REFRESH_TOKEN_RETENTION_MS);
+    const { count } = await prisma.refreshToken.deleteMany({
+      where: { OR: [{ revokedAt: { lt: cutoff } }, { expiresAt: { lt: cutoff } }] },
+    });
+    logger.info({ count }, "Refresh token prune complete");
+  } catch (error) {
+    logger.error({ error }, "Refresh token prune failed");
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Worker
 // ---------------------------------------------------------------------------
@@ -227,5 +247,8 @@ worker.on("failed", (job, error) => {
 await syncDemoCleanupSchedule();
 await syncHostCancelAutoApproveSchedule();
 await syncExpireUnpaidBookingsSchedule();
+
+await pruneRefreshTokens();
+setInterval(() => void pruneRefreshTokens(), REFRESH_TOKEN_PRUNE_INTERVAL_MS).unref();
 
 logger.info("Cleanup worker started");
