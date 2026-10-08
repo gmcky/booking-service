@@ -24,6 +24,9 @@ const EMAIL_VERIFY_INVALID_MESSAGE =
   "This verification link is invalid or has expired. Request a new one from your profile.";
 const RESEND_VERIFICATION_MAX_ATTEMPTS = 3;
 const RESEND_VERIFICATION_WINDOW_SECONDS = 60 * 60;
+// Covers the gap between two same-browser requests that read the old cookie
+// before the first rotation's Set-Cookie lands.
+const REFRESH_RACE_WINDOW_MS = 10_000;
 const PWD_RESET_TTL_SECONDS = 60 * 60;
 const PWD_RESET_INVALID_MESSAGE = "This reset link is invalid or has expired. Request a new one.";
 const FORGOT_PASSWORD_MAX_ATTEMPTS = 3;
@@ -659,6 +662,20 @@ export class AuthService {
     }
 
     if (storedToken.revokedAt) {
+      // Two tabs share one cookie jar and can both send the old token a moment
+      // after the first rotation. That is a race, not a theft: answer 401 and
+      // let the client retry with the cookie the winner already set.
+      if (
+        storedToken.replacedByJti &&
+        Date.now() - storedToken.revokedAt.getTime() < REFRESH_RACE_WINDOW_MS
+      ) {
+        logger.info(
+          { userId, jti, familyId: storedToken.familyId, ip: meta?.ip, userAgent: meta?.userAgent },
+          "Refresh token replayed inside race window",
+        );
+        throw new AppError(401, "Refresh token was just rotated", true, "REFRESH_RACE");
+      }
+
       await this.revokeFamily(storedToken.familyId);
       logger.warn(
         { userId, jti, familyId: storedToken.familyId, ip: meta?.ip, userAgent: meta?.userAgent },
@@ -687,10 +704,15 @@ export class AuthService {
     const tokenHash = this.hashToken(newRefreshToken);
 
     await prisma.$transaction(async (tx) => {
-      await tx.refreshToken.update({
-        where: { id: storedToken.id },
+      // Conditional claim: of two requests that both read the row as live, only
+      // one flips it; the other sees count 0 and is treated as a race.
+      const claimed = await tx.refreshToken.updateMany({
+        where: { id: storedToken.id, revokedAt: null },
         data: { revokedAt: new Date(), replacedByJti: newJti },
       });
+      if (claimed.count === 0) {
+        throw new AppError(401, "Refresh token was just rotated", true, "REFRESH_RACE");
+      }
 
       await tx.refreshToken.create({
         data: {
