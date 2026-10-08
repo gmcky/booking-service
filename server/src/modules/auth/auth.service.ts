@@ -547,7 +547,7 @@ export class AuthService {
       return;
     }
 
-    const isMatch = this.hashToken(refreshToken) === storedToken.tokenHash;
+    const isMatch = this.hashMatches(refreshToken, storedToken.tokenHash);
     if (!isMatch) {
       await this.revokeFamily(storedToken.familyId);
       logger.warn(
@@ -651,7 +651,7 @@ export class AuthService {
       throw new AppError(401, "Invalid refresh token");
     }
 
-    const isMatch = this.hashToken(refreshToken) === storedToken.tokenHash;
+    const isMatch = this.hashMatches(refreshToken, storedToken.tokenHash);
     if (!isMatch) {
       await this.revokeFamily(storedToken.familyId);
       logger.warn(
@@ -834,6 +834,14 @@ export class AuthService {
 
   private static hashToken(token: string): string {
     return crypto.createHash("sha256").update(token).digest("hex");
+  }
+
+  // timingSafeEqual throws on unequal lengths, so a malformed stored hash must
+  // be screened out first or it would surface as a 500.
+  private static hashMatches(token: string, storedHash: string): boolean {
+    const expected = Buffer.from(storedHash, "utf8");
+    const actual = Buffer.from(this.hashToken(token), "utf8");
+    return expected.length === actual.length && crypto.timingSafeEqual(actual, expected);
   }
 
   // Marks every live row of one login chain; other devices of the same user
