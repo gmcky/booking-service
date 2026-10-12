@@ -189,3 +189,127 @@ describe("apiClient 401 handling", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("cross-tab refresh", () => {
+  function refreshMock(responses: Array<() => Response>) {
+    let refreshCalls = 0;
+    const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = toRequest(input, init);
+      if (new URL(req.url).pathname.includes("/auth/refresh")) {
+        const make = responses[Math.min(refreshCalls, responses.length - 1)];
+        refreshCalls += 1;
+        return make();
+      }
+      return jsonResponse({}, 200);
+    });
+    return { fn: fn as unknown as typeof fetch, calls: () => refreshCalls };
+  }
+
+  const ok = () => jsonResponse({ accessToken: "fresh" }, 200);
+  const race = () => jsonResponse({ error: "race", code: "REFRESH_RACE" }, 401);
+  const gone = () => jsonResponse({ error: "invalid refresh token" }, 401);
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("issues one network request for two concurrent refreshes", async () => {
+    const { fn, calls } = refreshMock([ok]);
+    vi.resetModules();
+    vi.stubGlobal("fetch", fn);
+    const { refreshSession } = await import("@/lib/api/client");
+
+    const [a, b] = await Promise.all([refreshSession(), refreshSession()]);
+
+    expect(calls()).toBe(1);
+    expect(a).toBe("fresh");
+    expect(b).toBe("fresh");
+  });
+
+  it("retries once after REFRESH_RACE and then succeeds", async () => {
+    const { fn, calls } = refreshMock([race, ok]);
+    vi.resetModules();
+    vi.stubGlobal("fetch", fn);
+    const { refreshSession } = await import("@/lib/api/client");
+
+    vi.useFakeTimers();
+    const pending = refreshSession();
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(await pending).toBe("fresh");
+    expect(calls()).toBe(2);
+  });
+
+  it("does not wait for the retry delay before it elapses", async () => {
+    const { fn, calls } = refreshMock([race, ok]);
+    vi.resetModules();
+    vi.stubGlobal("fetch", fn);
+    const { refreshSession } = await import("@/lib/api/client");
+
+    vi.useFakeTimers();
+    const pending = refreshSession();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(calls()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(50);
+    expect(await pending).toBe("fresh");
+  });
+
+  it("fails like a normal 401 on a second REFRESH_RACE in a row", async () => {
+    const { fn, calls } = refreshMock([race, race, ok]);
+    vi.resetModules();
+    vi.stubGlobal("fetch", fn);
+    const { refreshSession } = await import("@/lib/api/client");
+
+    vi.useFakeTimers();
+    const pending = refreshSession();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(await pending).toBeNull();
+    expect(calls()).toBe(2);
+  });
+
+  it("does not retry a plain 401", async () => {
+    const { fn, calls } = refreshMock([gone, ok]);
+    vi.resetModules();
+    vi.stubGlobal("fetch", fn);
+    const { refreshSession } = await import("@/lib/api/client");
+
+    expect(await refreshSession()).toBeNull();
+    expect(calls()).toBe(1);
+  });
+
+  it("works when navigator.locks is missing", async () => {
+    const { fn } = refreshMock([ok]);
+    vi.resetModules();
+    vi.stubGlobal("fetch", fn);
+    vi.stubGlobal("navigator", {});
+    const { refreshSession } = await import("@/lib/api/client");
+
+    expect(await refreshSession()).toBe("fresh");
+  });
+
+  it("runs the refresh inside the auth-refresh lock", async () => {
+    const order: string[] = [];
+    const request = vi.fn(async (_name: string, cb: () => Promise<unknown>) => {
+      order.push("lock-acquired");
+      const result = await cb();
+      order.push("lock-released");
+      return result;
+    });
+    vi.stubGlobal("navigator", { locks: { request } });
+    const fn = vi.fn(async () => {
+      order.push("fetch");
+      return ok();
+    });
+    vi.resetModules();
+    vi.stubGlobal("fetch", fn as unknown as typeof fetch);
+    const { refreshSession } = await import("@/lib/api/client");
+
+    expect(await refreshSession()).toBe("fresh");
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0]).toBe("auth-refresh");
+    expect(order).toEqual(["lock-acquired", "fetch", "lock-released"]);
+  });
+});
