@@ -49,13 +49,37 @@ async function withRefreshLock(fn: () => Promise<string | null>): Promise<string
   return fn();
 }
 
+// Longer than the server's rotation window needs to settle, short enough that
+// a blocked page does not feel hung.
+const REFRESH_RACE_RETRY_MS = 250;
+
+async function requestRefresh(): Promise<Response> {
+  return fetch(`${BASE_URL}/auth/refresh`, {
+    method: "POST",
+    credentials: "include",
+  });
+}
+
+async function isRefreshRace(res: Response): Promise<boolean> {
+  if (res.status !== 401) return false;
+  try {
+    const body = (await res.clone().json()) as { code?: string };
+    return body.code === "REFRESH_RACE";
+  } catch {
+    return false;
+  }
+}
+
 async function refreshAccessToken(): Promise<string | null> {
   return withRefreshLock(async () => {
     try {
-      const res = await fetch(`${BASE_URL}/auth/refresh`, {
-        method: "POST",
-        credentials: "include",
-      });
+      let res = await requestRefresh();
+      // Another tab rotated the token a moment ago and already stored the new
+      // cookie, so one retry carries it. A second race is a real failure.
+      if (await isRefreshRace(res)) {
+        await new Promise((resolve) => setTimeout(resolve, REFRESH_RACE_RETRY_MS));
+        res = await requestRefresh();
+      }
       if (!res.ok) return null;
       const data = (await res.json()) as { accessToken: string };
       useAuthStore.getState().setAccessToken(data.accessToken);
