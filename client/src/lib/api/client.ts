@@ -36,19 +36,34 @@ export function refreshSession(): Promise<string | null> {
   return refreshPromise;
 }
 
-async function refreshAccessToken(): Promise<string | null> {
-  try {
-    const res = await fetch(`${BASE_URL}/auth/refresh`, {
-      method: "POST",
-      credentials: "include",
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { accessToken: string };
-    useAuthStore.getState().setAccessToken(data.accessToken);
-    return data.accessToken;
-  } catch {
-    return null;
+/**
+ * Single-flight only covers one tab. Two tabs of the same browser share the
+ * refresh cookie, so without a cross-tab lock they race on the same token and
+ * the loser reads as reuse. Web Locks serialize them; the second tab then
+ * sends the already-rotated cookie the first one stored.
+ */
+async function withRefreshLock(fn: () => Promise<string | null>): Promise<string | null> {
+  if (typeof navigator !== "undefined" && navigator.locks) {
+    return await navigator.locks.request<Promise<string | null>>("auth-refresh", fn);
   }
+  return fn();
+}
+
+async function refreshAccessToken(): Promise<string | null> {
+  return withRefreshLock(async () => {
+    try {
+      const res = await fetch(`${BASE_URL}/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { accessToken: string };
+      useAuthStore.getState().setAccessToken(data.accessToken);
+      return data.accessToken;
+    } catch {
+      return null;
+    }
+  });
 }
 
 function isAuthRoute(request: Request): boolean {
