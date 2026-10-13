@@ -91,7 +91,6 @@ export class PaymentRefundService {
     const refundAmount = computeRefundAmount(payment.amount, policy.refundPercent);
     const refundRequestedAt = new Date().toISOString();
 
-    // TODO:   add refund-abuse guard from user history.
     if (policy.isAutoApprove) {
       if (!payment.transactionId) {
         throw new AppError(400, "Missing payment transaction id");
@@ -313,10 +312,10 @@ export class PaymentRefundService {
     return updatedPaymentData;
   }
 
-  // TODO:   add compensation/outbox for Stripe-success + DB-failure window.
-  // TODO:   align approveRefund transition semantics with requestRefund flow.
   /**
    * Admin approval flow with idempotent state transition and provider refund call.
+   * If Stripe succeeds but the DB finalize fails, the payment stays in
+   * REFUND_PROCESSING; re-approving replays the same idempotency key and finishes it.
    */
   static async approveRefund(id: string, adminId: string) {
     const payment = await prisma.payment.findUnique({
