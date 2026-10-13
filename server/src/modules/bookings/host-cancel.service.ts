@@ -9,10 +9,12 @@ import { calculatePagination, createPaginatedResponse } from "../../shared/utils
 import type { PaginationParams } from "../../shared/types/index.js";
 import { formatDate } from "../../shared/utils/date.helpers.js";
 import {
+  computeRefundAmount,
   getAuditObject,
   getMetadataObject,
   getStripePayloadObject,
   toInputJsonObject,
+  toStripeCents,
 } from "../payments/payment.helpers.js";
 import { cacheInvalidateNamespace } from "../../shared/lib/cache.js";
 import { setTimeout as sleep } from "timers/promises";
@@ -154,7 +156,7 @@ export class HostCancellationService {
       (payment.status === "SUCCESS" || payment.status === "REFUND_PROCESSING") &&
       payment.transactionId,
     );
-    const refundAmount = payment ? Number(payment.amount) : 0;
+    const refundAmount = payment ? computeRefundAmount(payment.amount, 100) : new Prisma.Decimal(0);
 
     let stripeRefund: Awaited<ReturnType<typeof stripe.refunds.create>> | null = null;
 
@@ -181,7 +183,7 @@ export class HostCancellationService {
           stripeRefund = await stripe.refunds.create(
             {
               payment_intent: payment.transactionId!,
-              amount: Math.round(refundAmount * 100),
+              amount: toStripeCents(refundAmount),
               metadata: {
                 paymentId: payment.id,
                 bookingId: booking.id,
@@ -220,7 +222,7 @@ export class HostCancellationService {
                   hostDeclineRefund: {
                     refundedAt: declinedAt.toISOString(),
                     declinedBy: hostUserId,
-                    refundAmount,
+                    refundAmount: refundAmount.toNumber(),
                     refundPercent: 100,
                   },
                 },
@@ -286,7 +288,7 @@ export class HostCancellationService {
       propertyTitle: booking.property.title,
       checkIn: formatDate(booking.checkIn),
       checkOut: formatDate(booking.checkOut),
-      refundedAmount: refundAmount,
+      refundedAmount: refundAmount.toNumber(),
       currency: payment?.currency ?? "USD",
     });
 
@@ -493,7 +495,7 @@ export class HostCancellationService {
       (payment.status === "SUCCESS" || payment.status === "REFUND_PROCESSING") &&
       payment.transactionId,
     );
-    const refundAmount = payment ? Number(payment.amount) : 0;
+    const refundAmount = payment ? computeRefundAmount(payment.amount, 100) : new Prisma.Decimal(0);
 
     let stripeRefund: Awaited<ReturnType<typeof stripe.refunds.create>> | null = null;
 
@@ -521,7 +523,7 @@ export class HostCancellationService {
           stripeRefund = await stripe.refunds.create(
             {
               payment_intent: payment.transactionId!,
-              amount: Math.round(refundAmount * 100),
+              amount: toStripeCents(refundAmount),
               metadata: {
                 paymentId: payment.id,
                 bookingId: booking.id,
@@ -563,7 +565,7 @@ export class HostCancellationService {
                     requestId: request.id,
                     approvedBy: resolution.adminId,
                     autoApproved: resolution.autoApproved,
-                    refundAmount,
+                    refundAmount: refundAmount.toNumber(),
                     refundPercent: 100,
                   },
                 },
@@ -647,7 +649,7 @@ export class HostCancellationService {
       propertyTitle: booking.property.title,
       checkIn: formatDate(booking.checkIn),
       checkOut: formatDate(booking.checkOut),
-      refundedAmount: refundAmount,
+      refundedAmount: refundAmount.toNumber(),
       currency: payment?.currency ?? "USD",
       autoApproved: resolution.autoApproved,
     });
