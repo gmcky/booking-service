@@ -84,11 +84,11 @@ export async function disburseReadyPayouts(
     }
 
     // Host receives what the guest paid minus any refunded share.
-    const payoutAmount = Number(payment.amount) - Number(payment.refundedAmount ?? 0);
-    if (payoutAmount <= 0) {
+    const payoutAmount = payment.amount.minus(payment.refundedAmount ?? 0);
+    if (payoutAmount.lte(0)) {
       stats.skipped += 1;
       logger.warn(
-        { bookingId: booking.id, paymentId: payment.id, payoutAmount },
+        { bookingId: booking.id, paymentId: payment.id, payoutAmount: payoutAmount.toNumber() },
         "Skipping payout because no remainder is owed to the host",
       );
       continue;
@@ -101,7 +101,7 @@ export async function disburseReadyPayouts(
         bookingId: booking.id,
         hostId: booking.property.ownerId,
         paymentId: payment.id,
-        amount: payoutAmount,
+        amount: payoutAmount.toNumber(),
         currency: payment.currency,
       });
 
@@ -129,7 +129,7 @@ export async function disburseReadyPayouts(
               payout: {
                 provider: PAYOUT_PROVIDER,
                 providerPayoutId: providerResult.providerPayoutId,
-                amount: payoutAmount,
+                amount: payoutAmount.toNumber(),
                 paidOutAt: new Date().toISOString(),
               },
             },

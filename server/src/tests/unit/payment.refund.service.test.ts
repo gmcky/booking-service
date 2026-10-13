@@ -593,7 +593,10 @@ describe("PaymentRefundService.approveRefund", () => {
 
     expect(mockPrisma.payment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ status: "REFUNDED", refundedAmount: 150 }),
+        data: expect.objectContaining({
+          status: "REFUNDED",
+          refundedAmount: new Prisma.Decimal(150),
+        }),
       }),
     );
     expect(mockPrisma.booking.update).toHaveBeenCalledWith(
@@ -653,7 +656,10 @@ describe("PaymentRefundService.approveRefund", () => {
 
     expect(mockPrisma.payment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ status: "REFUNDED", refundedAmount: 300 }),
+        data: expect.objectContaining({
+          status: "REFUNDED",
+          refundedAmount: new Prisma.Decimal(300),
+        }),
       }),
     );
     expect(mockPrisma.booking.update).toHaveBeenCalledWith(

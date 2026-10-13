@@ -1,17 +1,19 @@
 import { prisma } from "../../shared/lib/prisma.js";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { AppError } from "../../shared/middlewares/error.handler.js";
 import { logger } from "../../shared/lib/logger.js";
 import { stripe } from "../../shared/lib/stripe.js";
 import { emailQueue } from "../../shared/queues/email.queue.js";
 import {
   calculateRefundPolicy,
+  computeRefundAmount,
   formatDate,
   getAuditObject,
   getMetadataObject,
   getStripePayloadObject,
   toFiniteNumber,
   toInputJsonObject,
+  toStripeCents,
 } from "./payment.helpers.js";
 import { sendOpsAlert } from "../../shared/lib/ops-alert.js";
 import { setTimeout as sleep } from "timers/promises";
@@ -86,7 +88,7 @@ export class PaymentRefundService {
     // Safe snapshot: following update only mutates status.
     const existingMetadata = getMetadataObject(payment.metadata);
     const existingAudit = getAuditObject(existingMetadata);
-    const refundAmount = (Number(payment.amount) * Number(policy.refundPercent)) / 100;
+    const refundAmount = computeRefundAmount(payment.amount, policy.refundPercent);
     const refundRequestedAt = new Date().toISOString();
 
     // TODO:   add refund-abuse guard from user history.
@@ -107,7 +109,7 @@ export class PaymentRefundService {
                 requestedAt: refundRequestedAt,
                 requestedBy: userId,
                 refundPercent: policy.refundPercent,
-                refundAmount,
+                refundAmount: refundAmount.toNumber(),
                 daysUntilCheckIn: policy.daysUntilCheckIn,
                 reason: reason ?? null,
               },
@@ -125,7 +127,7 @@ export class PaymentRefundService {
         stripeRefund = await stripe.refunds.create(
           {
             payment_intent: payment.transactionId,
-            amount: Math.round(refundAmount * 100),
+            amount: toStripeCents(refundAmount),
             metadata: {
               paymentId: payment.id,
               bookingId: payment.bookingId,
@@ -166,7 +168,7 @@ export class PaymentRefundService {
                   refundAutoApproval: {
                     approvedAt: new Date().toISOString(),
                     stripeRefundId: stripeRefund.id,
-                    refundAmount,
+                    refundAmount: refundAmount.toNumber(),
                     refundPercent: policy.refundPercent,
                   },
                 },
@@ -253,8 +255,8 @@ export class PaymentRefundService {
         checkIn: formatDate(payment.booking.checkIn),
         checkOut: formatDate(payment.booking.checkOut),
         refundPercent: policy.refundPercent,
-        refundedAmount: refundAmount,
-        totalAmount: Number(payment.amount),
+        refundedAmount: refundAmount.toNumber(),
+        totalAmount: payment.amount.toNumber(),
         currency: payment.currency,
       });
 
@@ -274,7 +276,7 @@ export class PaymentRefundService {
               requestedAt: new Date().toISOString(),
               requestedBy: userId,
               refundPercent: policy.refundPercent,
-              refundAmount,
+              refundAmount: refundAmount.toNumber(),
               daysUntilCheckIn: policy.daysUntilCheckIn,
               reason: reason ?? null,
             },
@@ -301,7 +303,7 @@ export class PaymentRefundService {
           checkIn: formatDate(payment.booking.checkIn),
           checkOut: formatDate(payment.booking.checkOut),
           refundPercent: policy.refundPercent,
-          refundAmount,
+          refundAmount: refundAmount.toNumber(),
           reason: reason ?? null,
         }),
       ),
@@ -373,16 +375,32 @@ export class PaymentRefundService {
         ? (refundRequestRaw as Prisma.JsonObject)
         : null;
 
-    const paymentAmount = Number(payment.amount);
-    const requestedRefundAmount = toFiniteNumber(refundRequest?.refundAmount);
+    const paymentAmount = payment.amount;
+    const requestedNumber = toFiniteNumber(refundRequest?.refundAmount);
+    // Requests stored by older code may carry sub-cent floats (166.665); snap to cents.
+    const requestedRefundAmount =
+      requestedNumber === null
+        ? null
+        : new Prisma.Decimal(requestedNumber).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
     const refundAmount =
-      requestedRefundAmount && requestedRefundAmount > 0 && requestedRefundAmount <= paymentAmount
+      requestedRefundAmount &&
+      requestedRefundAmount.gt(0) &&
+      requestedRefundAmount.lte(paymentAmount)
         ? requestedRefundAmount
         : paymentAmount;
-    const refundPercent =
-      paymentAmount > 0
-        ? Math.min(100, Math.max(0, Math.round((refundAmount / paymentAmount) * 100)))
-        : 100;
+    const refundPercent = paymentAmount.gt(0)
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            refundAmount
+              .div(paymentAmount)
+              .mul(100)
+              .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+              .toNumber(),
+          ),
+        )
+      : 100;
 
     // Transition to processing once; continue recovery if already processing.
     if (payment.status === "REFUND_REQUESTED") {
@@ -416,7 +434,7 @@ export class PaymentRefundService {
       stripeRefund = await stripe.refunds.create(
         {
           payment_intent: payment.transactionId,
-          amount: Math.round(refundAmount * 100),
+          amount: toStripeCents(refundAmount),
           metadata: {
             paymentId: payment.id,
             bookingId: payment.bookingId,
@@ -463,7 +481,7 @@ export class PaymentRefundService {
                 approvedAt: new Date().toISOString(),
                 approvedBy: adminId,
                 stripeRefundId: stripeRefund.id,
-                refundAmount,
+                refundAmount: refundAmount.toNumber(),
                 refundPercent,
               },
             },
@@ -482,7 +500,7 @@ export class PaymentRefundService {
           // Partial refund leaves a remainder owed to the host. Compare
           // amounts, not the rounded percent, so a rounding artifact can't
           // cancel a real remainder.
-          payoutStatus: refundAmount < paymentAmount ? "READY" : "CANCELLED",
+          payoutStatus: refundAmount.lt(paymentAmount) ? "READY" : "CANCELLED",
         },
       });
 
@@ -520,8 +538,8 @@ export class PaymentRefundService {
         checkIn: formatDate(payment.booking.checkIn),
         checkOut: formatDate(payment.booking.checkOut),
         refundPercent,
-        refundedAmount: refundAmount,
-        totalAmount: Number(payment.amount),
+        refundedAmount: refundAmount.toNumber(),
+        totalAmount: payment.amount.toNumber(),
         currency: payment.currency,
       });
     }
