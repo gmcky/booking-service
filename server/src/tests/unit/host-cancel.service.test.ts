@@ -313,6 +313,36 @@ describe("HostCancellationService.declinePending", () => {
     expect(mockEmailQueue.add.mock.calls.map((c) => c[0])).toContain("host-declined-guest");
   });
 
+  it("refunds 333.33 as 33333 cents and stores it as a Decimal", async () => {
+    mockPrisma.booking.findUnique.mockResolvedValue(
+      buildPendingBooking({
+        payment: {
+          id: "payment-1",
+          amount: new Prisma.Decimal("333.33"),
+          currency: "USD",
+          status: "SUCCESS",
+          transactionId: "pi_test_123",
+          metadata: null,
+        },
+      }) as never,
+    );
+    mockPrisma.payment.updateMany.mockResolvedValue({ count: 1 } as never);
+    mockStripe.refunds.create.mockResolvedValue({ id: "re_1" } as never);
+    mockPrisma.$transaction.mockImplementation((async (cb: any) => cb(mockPrisma)) as never);
+    mockPrisma.booking.update.mockResolvedValue({ id: "booking-1", status: "CANCELLED" } as never);
+
+    await HostCancellationService.declinePending("booking-1", HOST_ID);
+
+    expect(mockStripe.refunds.create).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 33333 }),
+      expect.anything(),
+    );
+    const finalizeData = (mockPrisma.payment.updateMany as any).mock.calls
+      .map((c: any) => c[0].data)
+      .find((d: any) => d.status === "REFUNDED");
+    expect(finalizeData.refundedAmount).toEqual(new Prisma.Decimal("333.33"));
+  });
+
   it("cancels an unpaid pending booking without calling Stripe", async () => {
     mockPrisma.booking.findUnique.mockResolvedValue(
       buildPendingBooking({ payment: null }) as never,

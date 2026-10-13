@@ -495,6 +495,23 @@ describe("PaymentRefundService.requestRefund", () => {
     ).toBe(true);
   });
 
+  it("stores a 50% refund of 333.33 as 166.67, not the float 166.66", async () => {
+    const checkIn = new Date(Date.now() + 30 * 60 * 60 * 1000);
+    const payment = buildPayment({
+      amount: new Prisma.Decimal("333.33"),
+      booking: { checkIn },
+    });
+
+    mockPaymentFindUniqueResult(payment);
+    mockPaymentUpdateResult(buildPayment({ status: "REFUND_REQUESTED", booking: { checkIn } }));
+    mockPrisma.user.findMany.mockResolvedValue([] as any);
+
+    await PaymentRefundService.requestRefund("payment-1", "user-1");
+
+    const data = (mockPrisma.payment.update as any).mock.calls[0][0].data;
+    expect(data.metadata.audit.refundRequest.refundAmount).toBe(166.67);
+  });
+
   it("throws AppError when payment not found", async () => {
     mockPaymentFindUniqueResult(null);
 
@@ -584,6 +601,35 @@ describe("PaymentRefundService.approveRefund", () => {
         data: expect.objectContaining({ status: "CANCELLED", payoutStatus: "READY" }),
       }),
     );
+  });
+
+  it("sends 16667 cents and stores 166.67 for a 50% refund of 333.33", async () => {
+    const requestedPayment = buildPayment({
+      status: "REFUND_REQUESTED",
+      amount: new Prisma.Decimal("333.33"),
+      metadata: { audit: { refundRequest: { refundAmount: 166.67 } } },
+    });
+    const refundedPayment = buildPayment({ status: "REFUNDED" });
+
+    (mockPrisma.payment.findUnique as any)
+      .mockResolvedValueOnce(requestedPayment)
+      .mockResolvedValueOnce({ metadata: requestedPayment.metadata })
+      .mockResolvedValueOnce(refundedPayment);
+    (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });
+    mockPrisma.booking.update.mockResolvedValue({ id: "booking-1" } as any);
+    mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma));
+    mockStripe.refunds.create.mockResolvedValue({ id: "re_cents" } as any);
+
+    await PaymentRefundService.approveRefund("payment-1", "admin-1");
+
+    expect(mockStripe.refunds.create).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 16667 }),
+      expect.anything(),
+    );
+    const finalizeData = (mockPrisma.payment.updateMany as any).mock.calls
+      .map((c: any) => c[0].data)
+      .find((d: any) => d.status === "REFUNDED");
+    expect(finalizeData.refundedAmount).toEqual(new Prisma.Decimal("166.67"));
   });
 
   it("full approved refund cancels the payout", async () => {

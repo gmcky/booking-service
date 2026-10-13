@@ -112,6 +112,46 @@ describe("disburseReadyPayouts", () => {
     );
   });
 
+  it("pays 166.66 after a 50% refund of 333.33 (no float drift)", async () => {
+    mockPrisma.booking.findMany.mockResolvedValue([
+      buildBooking({
+        payment: {
+          id: "payment-1",
+          amount: new Prisma.Decimal("333.33"),
+          refundedAmount: new Prisma.Decimal("166.67"),
+          currency: "USD",
+          metadata: null,
+        },
+      }),
+    ] as any);
+    (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 1 });
+
+    await disburseReadyPayouts();
+
+    const data = (mockPrisma.payment.update as any).mock.calls[0][0].data;
+    expect(data.metadata.payout.amount).toBe(166.66);
+  });
+
+  it("pays 234.67 when float subtraction of 250.75 - 16.08 would drift", async () => {
+    mockPrisma.booking.findMany.mockResolvedValue([
+      buildBooking({
+        payment: {
+          id: "payment-1",
+          amount: new Prisma.Decimal("250.75"),
+          refundedAmount: new Prisma.Decimal("16.08"),
+          currency: "USD",
+          metadata: null,
+        },
+      }),
+    ] as any);
+    (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 1 });
+
+    await disburseReadyPayouts();
+
+    const data = (mockPrisma.payment.update as any).mock.calls[0][0].data;
+    expect(data.metadata.payout.amount).toBe(234.67);
+  });
+
   it("skips (never overpays) when the full amount was refunded", async () => {
     mockPrisma.booking.findMany.mockResolvedValue([
       buildBooking({
