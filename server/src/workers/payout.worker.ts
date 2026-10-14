@@ -74,6 +74,7 @@ async function runPayoutLifecycle(
         payoutPaidOut: disbursement.paidOut,
         payoutSkipped: disbursement.skipped,
         payoutFailed: disbursement.failed,
+        payoutStuck: disbursement.stuck,
         runAt: now.toISOString(),
       },
     },
