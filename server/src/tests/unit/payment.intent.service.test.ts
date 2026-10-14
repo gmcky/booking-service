@@ -82,4 +82,18 @@ describe("PaymentIntentService.createIntent", () => {
       expect.objectContaining({ idempotencyKey: "intent_booking-1_24000" }),
     );
   });
+
+  it("builds the amount for 333.33 as exactly 33333 cents", async () => {
+    (mockPrisma.booking.findUnique as any).mockResolvedValue({
+      ...BOOKING,
+      totalPrice: new Prisma.Decimal("333.33"),
+    });
+
+    await PaymentIntentService.createIntent({ bookingId: "booking-1" }, "user-1");
+
+    expect(mockStripe.paymentIntents.create).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 33333 }),
+      expect.objectContaining({ idempotencyKey: "intent_booking-1_33333" }),
+    );
+  });
 });

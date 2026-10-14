@@ -735,6 +735,21 @@ describe("PaymentWebhookService.handleStripeWebhook", () => {
         expect(call.data.refundedAmount.toString()).toBe("300");
       });
 
+      it("stores a 1665-cent refund as exactly 16.65", async () => {
+        armEvent("charge.refunded", refundCharge(1665));
+        (mockPrisma.payment.findFirst as any).mockResolvedValue(paymentRow());
+        (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });
+        (mockPrisma.payment.update as any).mockResolvedValue({});
+
+        await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+        const writes = [
+          ...(mockPrisma.payment.update as any).mock.calls,
+          ...(mockPrisma.payment.updateMany as any).mock.calls,
+        ].map(([args]) => args);
+        expect(writes[0].data.refundedAmount.toString()).toBe("16.65");
+      });
+
       it("raises refundedAmount on a larger partial refund without touching status", async () => {
         armEvent("charge.refunded", refundCharge(10000));
         (mockPrisma.payment.findFirst as any).mockResolvedValue(

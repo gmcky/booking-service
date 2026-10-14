@@ -17,6 +17,7 @@ import {
   getStripePayloadObject,
   toFiniteNumber,
   toInputJsonObject,
+  toStripeCents,
 } from "./payment.helpers.js";
 
 // The only states a payment may be moved into SUCCESS or FAILED from.
@@ -161,7 +162,7 @@ export class PaymentWebhookService {
     // Authorization must match the booking's current price. A stale intent
     // (booking rescheduled/repriced after intent creation) is voided; the
     // booking stays PENDING so the guest can retry at the right amount.
-    const expectedAmount = Math.round(Number(booking.totalPrice) * 100);
+    const expectedAmount = toStripeCents(booking.totalPrice);
     if (paymentIntent.amount !== expectedAmount) {
       logger.warn(
         {
@@ -402,8 +403,8 @@ export class PaymentWebhookService {
       return;
     }
 
-    const amount = Number(paymentIntent.amount_received ?? paymentIntent.amount);
-    const amountInMainCurrency = Number.isFinite(amount) ? amount / 100 : 0;
+    const receivedCents = toFiniteNumber(paymentIntent.amount_received ?? paymentIntent.amount);
+    const amountInMainCurrency = new Prisma.Decimal(receivedCents ?? 0).div(100);
     const paymentIntentPayload = toInputJsonObject(paymentIntent);
 
     let updatedPaymentId: string | null = null;
@@ -534,7 +535,7 @@ export class PaymentWebhookService {
           propertyTitle: booking.property.title,
           checkIn: formatDate(booking.checkIn),
           checkOut: formatDate(booking.checkOut),
-          amountPaid: amountInMainCurrency,
+          amountPaid: amountInMainCurrency.toNumber(),
           currency: String(paymentIntent.currency ?? "usd").toUpperCase(),
         },
         { jobId: `payment-success-guest-${eventId}` },
@@ -552,7 +553,7 @@ export class PaymentWebhookService {
           guestLastName: booking.user.lastName,
           checkIn: formatDate(booking.checkIn),
           checkOut: formatDate(booking.checkOut),
-          amountPaid: amountInMainCurrency,
+          amountPaid: amountInMainCurrency.toNumber(),
           currency: String(paymentIntent.currency ?? "usd").toUpperCase(),
         },
         { jobId: `payment-success-host-${eventId}` },
@@ -828,12 +829,23 @@ export class PaymentWebhookService {
 
     const chargeRefundedRaw = toFiniteNumber(charge?.amount_refunded);
     const refundedAmount =
-      chargeRefundedRaw && chargeRefundedRaw > 0 ? chargeRefundedRaw / 100 : Number(payment.amount);
-    const totalAmount = Number(payment.amount);
-    const refundPercent =
-      totalAmount > 0
-        ? Math.min(100, Math.max(0, Math.round((refundedAmount / totalAmount) * 100)))
-        : 100;
+      chargeRefundedRaw && chargeRefundedRaw > 0
+        ? new Prisma.Decimal(chargeRefundedRaw).div(100)
+        : payment.amount;
+    const totalAmount = payment.amount;
+    const refundPercent = totalAmount.gt(0)
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            refundedAmount
+              .div(totalAmount)
+              .mul(100)
+              .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+              .toNumber(),
+          ),
+        )
+      : 100;
 
     await emailQueue.add(
       "refund-processed-host",
@@ -848,8 +860,8 @@ export class PaymentWebhookService {
         checkIn: formatDate(payment.booking.checkIn),
         checkOut: formatDate(payment.booking.checkOut),
         refundPercent,
-        refundedAmount,
-        totalAmount,
+        refundedAmount: refundedAmount.toNumber(),
+        totalAmount: totalAmount.toNumber(),
         currency: payment.currency,
       },
       { jobId: `refund-processed-host-${eventId}` },

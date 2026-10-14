@@ -4,6 +4,7 @@ import { logger } from "../../shared/lib/logger.js";
 import { stripe } from "../../shared/lib/stripe.js";
 import { env } from "../../config/env.js";
 import type { CreatePaymentIntentInput } from "./payment.types.js";
+import { toStripeCents } from "./payment.helpers.js";
 
 export class PaymentIntentService {
   /**
@@ -46,7 +47,7 @@ export class PaymentIntentService {
       throw new AppError(409, "These dates were just booked by another guest");
     }
 
-    const amountInCents = Math.round(Number(booking.totalPrice) * 100);
+    const amountInCents = toStripeCents(booking.totalPrice);
     if (!Number.isFinite(amountInCents) || amountInCents <= 0) {
       logger.error(
         { bookingId: booking.id, totalPrice: String(booking.totalPrice) },
