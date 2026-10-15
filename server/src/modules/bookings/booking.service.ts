@@ -18,6 +18,7 @@ import {
   getAuditObject,
   getMetadataObject,
   getStripePayloadObject,
+  isPayoutLocked,
   toInputJsonObject,
 } from "../payments/payment.helpers.js";
 import {
@@ -882,7 +883,7 @@ export class BookingService {
       throw new AppError(400, "Booking is not eligible for direct refund");
     }
 
-    if (booking.payoutStatus === "PAID_OUT") {
+    if (isPayoutLocked(booking.payoutStatus)) {
       throw new AppError(400, "Cannot cancel booking with refund after host payout was disbursed");
     }
 

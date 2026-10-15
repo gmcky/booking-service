@@ -790,13 +790,14 @@ export class PaymentWebhookService {
       // Preconditions ride on the writes: the booking may have been completed
       // or paid out after the payment row was read. A stay that already
       // happened is not un-happened by a refund, and money already sent to
-      // the host cannot be un-sent by flipping a flag.
+      // the host (or claimed by a payout run and about to be) cannot be
+      // un-sent by flipping a flag.
       const cancelled = await tx.booking.updateMany({
         where: { id: payment.bookingId, status: { not: "COMPLETED" } },
         data: { status: "CANCELLED" },
       });
       const payoutCancelled = await tx.booking.updateMany({
-        where: { id: payment.bookingId, payoutStatus: { not: "PAID_OUT" } },
+        where: { id: payment.bookingId, payoutStatus: { notIn: ["PAID_OUT", "PROCESSING"] } },
         data: { payoutStatus: "CANCELLED" },
       });
       return { bookingKept: cancelled.count === 0, payoutKept: payoutCancelled.count === 0 };
@@ -811,12 +812,12 @@ export class PaymentWebhookService {
           bookingKept: outcome.bookingKept,
           payoutKept: outcome.payoutKept,
         },
-        "CRITICAL: charge fully refunded for a booking that is already completed or paid out",
+        "CRITICAL: charge fully refunded for a booking that is already completed or its payout is sent or in flight",
       );
       void sendOpsAlert({
         title: "Refund on a completed or paid-out booking",
         message:
-          "Stripe fully refunded a charge whose booking is already completed or whose host payout was already sent. The payment is marked REFUNDED; the booking status or payout was left unchanged. Reconcile manually.",
+          "Stripe fully refunded a charge whose booking is already completed or whose host payout was already sent or is being sent. The payment is marked REFUNDED; the booking status or payout was left unchanged. Reconcile manually.",
         context: {
           bookingId: payment.bookingId,
           paymentId: payment.id,

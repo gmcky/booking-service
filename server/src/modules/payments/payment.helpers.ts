@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type PayoutStatus } from "@prisma/client";
 
 export { formatDate } from "../../shared/utils/date.helpers.js";
 export {
@@ -20,6 +20,12 @@ export const REFUND_POLICY = {
 // stored 166.67.
 export function computeRefundAmount(total: Prisma.Decimal, percent: number): Prisma.Decimal {
   return total.mul(percent).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+}
+
+// PROCESSING is a payout already claimed by a disbursement run: the transfer
+// may be on its way even though PAID_OUT is not written yet.
+export function isPayoutLocked(status: PayoutStatus): boolean {
+  return status === "PAID_OUT" || status === "PROCESSING";
 }
 
 export function toStripeCents(amount: Prisma.Decimal): number {

@@ -11,6 +11,7 @@ import {
   getAuditObject,
   getMetadataObject,
   getStripePayloadObject,
+  isPayoutLocked,
   toFiniteNumber,
   toInputJsonObject,
   toStripeCents,
@@ -68,7 +69,7 @@ export class PaymentRefundService {
       throw new AppError(400, "Refund request can only be created for successful payments");
     }
 
-    if (payment.booking.payoutStatus === "PAID_OUT") {
+    if (isPayoutLocked(payment.booking.payoutStatus)) {
       throw new AppError(400, "Cannot request refund after payout has been disbursed to host");
     }
 
@@ -358,7 +359,7 @@ export class PaymentRefundService {
       throw new AppError(400, "Payment is not waiting for refund approval");
     }
 
-    if (payment.booking.payoutStatus === "PAID_OUT") {
+    if (isPayoutLocked(payment.booking.payoutStatus)) {
       throw new AppError(400, "Cannot approve refund after payout has been disbursed to host");
     }
 

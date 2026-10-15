@@ -13,6 +13,7 @@ import {
   getAuditObject,
   getMetadataObject,
   getStripePayloadObject,
+  isPayoutLocked,
   toInputJsonObject,
   toStripeCents,
 } from "../payments/payment.helpers.js";
@@ -146,7 +147,7 @@ export class HostCancellationService {
     if (booking.status !== "PENDING") {
       throw new AppError(400, "Only pending reservations can be declined");
     }
-    if (booking.payoutStatus === "PAID_OUT") {
+    if (isPayoutLocked(booking.payoutStatus)) {
       throw new AppError(400, "Cannot decline: host payout has already been disbursed");
     }
 
@@ -482,7 +483,7 @@ export class HostCancellationService {
     if (booking.status !== "CONFIRMED") {
       throw new AppError(400, `Cannot cancel a booking with status ${booking.status}`);
     }
-    if (booking.payoutStatus === "PAID_OUT") {
+    if (isPayoutLocked(booking.payoutStatus)) {
       throw new AppError(400, "Cannot cancel: host payout has already been disbursed");
     }
 
