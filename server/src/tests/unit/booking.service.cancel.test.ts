@@ -152,6 +152,40 @@ describe("BookingService.cancel", () => {
     );
   });
 
+  it.each(["PAID_OUT", "PROCESSING"] as const)(
+    "refuses a refunding cancel when the host payout is %s",
+    async (payoutStatus) => {
+      const now = Date.now();
+      mockPrisma.booking.findUnique.mockResolvedValue({
+        id: "booking-1",
+        userId: "guest-1",
+        propertyId: "property-1",
+        checkIn: new Date(now + 10 * 24 * 60 * 60 * 1000),
+        checkOut: new Date(now + 13 * 24 * 60 * 60 * 1000),
+        totalPrice: new Prisma.Decimal("300.00"),
+        status: "CONFIRMED",
+        payoutStatus,
+        property: { id: "property-1", ownerId: "host-1", title: "Test Property" },
+        user: { email: "guest@test.com" },
+        payment: {
+          id: "payment-1",
+          bookingId: "booking-1",
+          amount: new Prisma.Decimal("300.00"),
+          currency: "USD",
+          status: "SUCCESS",
+          transactionId: "pi_test_123",
+          metadata: null,
+        },
+      } as any);
+
+      await expect(BookingService.cancel("booking-1", "guest-1", "USER")).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Cannot cancel booking with refund after host payout was disbursed",
+      });
+      expect(mockStripe.refunds.create).not.toHaveBeenCalled();
+    },
+  );
+
   it("retries DB finalization and succeeds on second attempt when first throws", async () => {
     const now = Date.now();
 

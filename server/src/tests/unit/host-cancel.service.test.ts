@@ -198,6 +198,21 @@ describe("HostCancellationService.approve", () => {
     expect(result).toMatchObject({ status: "APPROVED" });
   });
 
+  it.each(["PAID_OUT", "PROCESSING"] as const)(
+    "refuses to refund when the host payout is %s",
+    async (payoutStatus) => {
+      mockPrisma.hostCancellationRequest.findUnique.mockResolvedValue(
+        buildRequestForFinalize({ booking: { payoutStatus } }) as never,
+      );
+
+      await expect(HostCancellationService.approve("req-1", ADMIN_ID)).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Cannot cancel: host payout has already been disbursed",
+      });
+      expect(mockStripe.refunds.create).not.toHaveBeenCalled();
+    },
+  );
+
   it("recovers a payment left in REFUND_PROCESSING by replaying the refund", async () => {
     mockPrisma.hostCancellationRequest.findUnique.mockResolvedValue(
       buildRequestForFinalize({ booking: { payment: undefined } }) as never,
@@ -287,6 +302,23 @@ describe("HostCancellationService.declinePending", () => {
       HostCancellationService.declinePending("booking-1", HOST_ID),
     ).rejects.toMatchObject({ statusCode: 400 });
   });
+
+  it.each(["PAID_OUT", "PROCESSING"] as const)(
+    "400s when the host payout is %s",
+    async (payoutStatus) => {
+      mockPrisma.booking.findUnique.mockResolvedValue(
+        buildPendingBooking({ payoutStatus }) as never,
+      );
+
+      await expect(
+        HostCancellationService.declinePending("booking-1", HOST_ID),
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Cannot decline: host payout has already been disbursed",
+      });
+      expect(mockStripe.refunds.create).not.toHaveBeenCalled();
+    },
+  );
 
   it("refunds a paid pending booking in full and cancels it as HOST", async () => {
     mockPrisma.booking.findUnique.mockResolvedValue(buildPendingBooking() as never);

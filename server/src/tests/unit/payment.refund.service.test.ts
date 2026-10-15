@@ -62,7 +62,7 @@ type PaymentFixture = {
     checkIn: Date;
     checkOut: Date;
     status: "PENDING" | "CONFIRMED" | "COMPLETED" | "CANCELLED";
-    payoutStatus: "PENDING" | "PAID_OUT" | "CANCELLED";
+    payoutStatus: "PENDING" | "PROCESSING" | "PAID_OUT" | "CANCELLED";
     user: {
       firstName: string;
       lastName: string;
@@ -213,6 +213,19 @@ describe("PaymentRefundService.requestRefund", () => {
       statusCode: 400,
       message: "Cannot request refund after payout has been disbursed to host",
     });
+  });
+
+  it("throws 400 when the payout is being sent to the host", async () => {
+    const payment = buildPayment({
+      booking: { payoutStatus: "PROCESSING" },
+    });
+    mockPaymentFindUniqueResult(payment);
+
+    await expect(PaymentRefundService.requestRefund("payment-1", "user-1")).rejects.toMatchObject({
+      statusCode: 400,
+      message: "Cannot request refund after payout has been disbursed to host",
+    });
+    expect(mockStripe.refunds.create).not.toHaveBeenCalled();
   });
 
   it("throws 400 when booking is COMPLETED", async () => {
@@ -605,6 +618,23 @@ describe("PaymentRefundService.approveRefund", () => {
       }),
     );
   });
+
+  it.each(["PAID_OUT", "PROCESSING"] as const)(
+    "refuses to approve a refund when the payout is %s",
+    async (payoutStatus) => {
+      (mockPrisma.payment.findUnique as any).mockResolvedValue(
+        buildPayment({ status: "REFUND_REQUESTED", booking: { payoutStatus } }),
+      );
+
+      await expect(
+        PaymentRefundService.approveRefund("payment-1", "admin-1"),
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: "Cannot approve refund after payout has been disbursed to host",
+      });
+      expect(mockStripe.refunds.create).not.toHaveBeenCalled();
+    },
+  );
 
   it("sends 16667 cents and stores 166.67 for a 50% refund of 333.33", async () => {
     const requestedPayment = buildPayment({

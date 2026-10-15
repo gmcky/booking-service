@@ -469,7 +469,7 @@ describe("PaymentWebhookService.handleStripeWebhook", () => {
       data: { status: "CANCELLED" },
     });
     expect(mockPrisma.booking.updateMany).toHaveBeenCalledWith({
-      where: { id: "booking-2", payoutStatus: { not: "PAID_OUT" } },
+      where: { id: "booking-2", payoutStatus: { notIn: ["PAID_OUT", "PROCESSING"] } },
       data: { payoutStatus: "CANCELLED" },
     });
     expect(mockSendOpsAlert).not.toHaveBeenCalled();
@@ -499,7 +499,9 @@ describe("PaymentWebhookService.handleStripeWebhook", () => {
     function fakeBookingRow(row: { status: string; payoutStatus: string }) {
       const matches = (where: any) =>
         (where.status?.not === undefined || row.status !== where.status.not) &&
-        (where.payoutStatus?.not === undefined || row.payoutStatus !== where.payoutStatus.not);
+        (where.payoutStatus?.not === undefined || row.payoutStatus !== where.payoutStatus.not) &&
+        (where.payoutStatus?.notIn === undefined ||
+          !where.payoutStatus.notIn.includes(row.payoutStatus));
       (mockPrisma.booking.updateMany as any).mockImplementation(async ({ where, data }: any) => {
         if (!matches(where)) return { count: 0 };
         Object.assign(row, data);
@@ -830,6 +832,23 @@ describe("PaymentWebhookService.handleStripeWebhook", () => {
         expect(mockSendOpsAlert).toHaveBeenCalledWith(
           expect.objectContaining({
             context: expect.objectContaining({ bookingId: "booking-ref" }),
+          }),
+        );
+      });
+
+      it("does not cancel a payout that is being sent to the host, and alerts", async () => {
+        armEvent("charge.refunded", refundCharge(30000));
+        (mockPrisma.payment.findFirst as any).mockResolvedValue(paymentRow());
+        (mockPrisma.payment.update as any).mockResolvedValue({});
+        const row = fakeBookingRow({ status: "COMPLETED", payoutStatus: "PROCESSING" });
+
+        await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+        expect(row.payoutStatus).toBe("PROCESSING");
+        expect(mockSendOpsAlert).toHaveBeenCalledTimes(1);
+        expect(mockSendOpsAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            context: expect.objectContaining({ bookingId: "booking-ref", payoutKept: true }),
           }),
         );
       });
