@@ -3205,7 +3205,7 @@ export interface components {
         /** @enum {string} */
         BookingStatus: "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED";
         /** @enum {string} */
-        PayoutStatus: "PENDING" | "READY" | "PAID_OUT" | "CANCELLED";
+        PayoutStatus: "PENDING" | "READY" | "PROCESSING" | "PAID_OUT" | "CANCELLED";
         /** @enum {string} */
         PaymentStatus: "PENDING" | "SUCCESS" | "REFUND_PROCESSING" | "REFUND_REQUESTED" | "FAILED" | "REFUNDED";
         /** @enum {string} */
