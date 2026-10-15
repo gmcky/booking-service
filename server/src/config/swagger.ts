@@ -123,7 +123,7 @@ export const swaggerOptions: Options = {
         },
         PayoutStatus: {
           type: "string",
-          enum: ["PENDING", "READY", "PAID_OUT", "CANCELLED"],
+          enum: ["PENDING", "READY", "PROCESSING", "PAID_OUT", "CANCELLED"],
         },
         PaymentStatus: {
           type: "string",
