@@ -1,5 +1,11 @@
 import "@testing-library/jest-dom";
+import { configure } from "@testing-library/react";
 import { vi } from "vitest";
+
+// Testing Library's 1s findBy* budget misses async renders (geocoder results,
+// debounced suggestions) when the runner is CPU-starved; 3s keeps real failures
+// fast enough to read while not flaking on shared CI hardware.
+configure({ asyncUtilTimeout: 3000 });
 
 // jsdom ships neither IntersectionObserver nor ResizeObserver; components
 // (section-nav, photo-gallery, search-pill's PanelResize) use them for
