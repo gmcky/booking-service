@@ -19,7 +19,7 @@ vi.mock("../../shared/lib/cache.js", () => ({
   cacheInvalidateNamespace: vi.fn().mockResolvedValue(undefined),
   cacheClient: {
     get: vi.fn().mockResolvedValue(null),
-    incr: vi.fn(),
+    eval: vi.fn(),
     expire: vi.fn(),
     del: vi.fn(),
   },

@@ -11,7 +11,7 @@ vi.mock("../../shared/lib/cache.js", () => ({
   cacheClient: {
     get: vi.fn(),
     set: vi.fn(),
-    incr: vi.fn(),
+    eval: vi.fn(),
     expire: vi.fn(),
     del: vi.fn(),
     ttl: vi.fn(),
@@ -100,7 +100,7 @@ const mockPrisma = prisma as unknown as DeepMockProxy<PrismaClient>;
 const mockCache = cacheClient as unknown as {
   get: ReturnType<typeof vi.fn>;
   set: ReturnType<typeof vi.fn>;
-  incr: ReturnType<typeof vi.fn>;
+  eval: ReturnType<typeof vi.fn>;
   expire: ReturnType<typeof vi.fn>;
   del: ReturnType<typeof vi.fn>;
   ttl: ReturnType<typeof vi.fn>;
@@ -130,12 +130,18 @@ describe("AuthService — password reset", () => {
 
   describe("forgotPassword", () => {
     it("stores a hashed token and enqueues the email for an existing user", async () => {
-      mockCache.incr.mockResolvedValue(1);
+      mockCache.eval.mockResolvedValue(1);
       mockPrisma.user.findFirst.mockResolvedValue(makeUser() as never);
 
       await AuthService.forgotPassword("user@test.com");
 
-      expect(mockCache.expire).toHaveBeenCalledWith("pwd_reset_req:user@test.com", 60 * 60);
+      expect(mockCache.eval).toHaveBeenCalledWith(
+        expect.any(String),
+        1,
+        "pwd_reset_req:user@test.com",
+        60 * 60,
+      );
+      expect(mockCache.expire).not.toHaveBeenCalled();
       expect(mockCache.set).toHaveBeenCalledWith(
         "pwd_reset:user-1",
         expect.any(String),
@@ -149,7 +155,7 @@ describe("AuthService — password reset", () => {
     });
 
     it("resolves silently for an unknown email — no token stored, no email enqueued", async () => {
-      mockCache.incr.mockResolvedValue(1);
+      mockCache.eval.mockResolvedValue(1);
       mockPrisma.user.findFirst.mockResolvedValue(null);
 
       await expect(AuthService.forgotPassword("ghost@test.com")).resolves.toBeUndefined();
@@ -159,7 +165,7 @@ describe("AuthService — password reset", () => {
     });
 
     it("resolves silently once the 4th request in the window trips the rate limit", async () => {
-      mockCache.incr
+      mockCache.eval
         .mockResolvedValueOnce(1)
         .mockResolvedValueOnce(2)
         .mockResolvedValueOnce(3)

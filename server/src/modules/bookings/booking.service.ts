@@ -32,6 +32,7 @@ import {
 import { invalidateUserStatsCache } from "../users/user.stats.cache.js";
 import { DEMO_USER_EMAIL } from "../../shared/constants/demo-cleanup.js";
 import { cacheInvalidateNamespace, cacheClient } from "../../shared/lib/cache.js";
+import { incrementWithTtl } from "../../shared/lib/fixed-window-counter.js";
 import { sendOpsAlert } from "../../shared/lib/ops-alert.js";
 import { setTimeout as sleep } from "timers/promises";
 
@@ -713,10 +714,7 @@ export class BookingService {
   private static async recordRefundedCancellation(userId: string): Promise<void> {
     try {
       const key = this.refundAbuseKey(userId);
-      const count = await cacheClient.incr(key);
-      if (count === 1) {
-        await cacheClient.expire(key, REFUND_ABUSE_WINDOW_DAYS * 24 * 60 * 60);
-      }
+      const count = await incrementWithTtl(key, REFUND_ABUSE_WINDOW_DAYS * 24 * 60 * 60);
       if (count >= REFUND_ABUSE_MAX_CANCELLATIONS) {
         logger.warn(
           { userId, count },

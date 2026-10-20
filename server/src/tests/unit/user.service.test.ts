@@ -11,7 +11,7 @@ vi.mock("../../shared/lib/cache.js", () => ({
     set: vi.fn(),
     del: vi.fn(),
     get: vi.fn(),
-    incr: vi.fn(),
+    eval: vi.fn(),
     ttl: vi.fn(),
     expire: vi.fn(),
   },
@@ -45,6 +45,7 @@ vi.mock("node:fs/promises", () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
 }));
 
+import { cacheClient } from "../../shared/lib/cache.js";
 import { prisma } from "../../shared/lib/prisma.js";
 import { UserService } from "../../modules/users/user.service.js";
 import { DEMO_USER_EMAIL } from "../../shared/constants/demo-cleanup.js";
@@ -147,5 +148,54 @@ describe("UserService demo account guard", () => {
     ).rejects.toMatchObject({ statusCode: 403 });
 
     expect(mockPrisma.user.findFirst).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("UserService.confirmEmailChange attempts counter", () => {
+  const cache = cacheClient as unknown as {
+    get: ReturnType<typeof vi.fn>;
+    del: ReturnType<typeof vi.fn>;
+    ttl: ReturnType<typeof vi.fn>;
+    eval: ReturnType<typeof vi.fn>;
+    expire: ReturnType<typeof vi.fn>;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cache.get.mockResolvedValue(JSON.stringify({ newEmail: "new@example.com", otp: "123456" }));
+    cache.del.mockResolvedValue(1);
+  });
+
+  it("ties the attempts TTL to the remaining challenge TTL in one atomic call", async () => {
+    cache.ttl.mockResolvedValue(420);
+    cache.eval.mockResolvedValue(1);
+
+    await expect(UserService.confirmEmailChange("user-1", "000000")).rejects.toMatchObject({
+      statusCode: 400,
+    });
+
+    expect(cache.eval).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
+      "email_change_attempts:user-1",
+      420,
+    );
+    expect(cache.expire).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the full OTP window when the challenge key has no usable TTL", async () => {
+    cache.ttl.mockResolvedValue(-1);
+    cache.eval.mockResolvedValue(1);
+
+    await expect(UserService.confirmEmailChange("user-1", "000000")).rejects.toMatchObject({
+      statusCode: 400,
+    });
+
+    expect(cache.eval).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
+      "email_change_attempts:user-1",
+      15 * 60,
+    );
   });
 });

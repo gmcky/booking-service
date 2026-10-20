@@ -9,7 +9,7 @@ vi.mock("../../shared/lib/prisma.js", () => ({
 vi.mock("../../shared/lib/cache.js", () => ({
   cacheClient: {
     get: vi.fn(),
-    incr: vi.fn(),
+    eval: vi.fn(),
     expire: vi.fn(),
     del: vi.fn(),
     ttl: vi.fn(),
@@ -90,7 +90,7 @@ import { AuthService } from "../../modules/auth/auth.service.js";
 const mockPrisma = prisma as unknown as DeepMockProxy<PrismaClient>;
 const mockCache = cacheClient as unknown as {
   get: ReturnType<typeof vi.fn>;
-  incr: ReturnType<typeof vi.fn>;
+  eval: ReturnType<typeof vi.fn>;
   expire: ReturnType<typeof vi.fn>;
   del: ReturnType<typeof vi.fn>;
   ttl: ReturnType<typeof vi.fn>;
@@ -139,6 +139,15 @@ describe("AuthService — brute-force lockout", () => {
     expect(mockPrisma.user.findFirst).not.toHaveBeenCalled();
   });
 
+  it("leaves the TTL alone when the locked-out key already has one", async () => {
+    mockCache.get.mockResolvedValue("5");
+    mockCache.ttl.mockResolvedValue(600);
+
+    await expect(AuthService.login(LOGIN_INPUT)).rejects.toMatchObject({ statusCode: 429 });
+
+    expect(mockCache.expire).not.toHaveBeenCalled();
+  });
+
   it("5 failed attempts then correct password still rejected on 6th try", async () => {
     // Simulate: counter already at max from 5 prior failures.
     mockCache.get.mockResolvedValue("5");
@@ -153,8 +162,7 @@ describe("AuthService — brute-force lockout", () => {
 
   it("increments Redis counter on wrong password", async () => {
     mockCache.get.mockResolvedValue(null);
-    mockCache.incr.mockResolvedValue(1);
-    mockCache.expire.mockResolvedValue(1);
+    mockCache.eval.mockResolvedValue(1);
 
     mockPrisma.user.findFirst.mockResolvedValue(makeUser());
 
@@ -165,33 +173,39 @@ describe("AuthService — brute-force lockout", () => {
       statusCode: 401,
     });
 
-    expect(mockCache.incr).toHaveBeenCalledWith(expect.stringContaining("user@test.com"));
-  });
-
-  it("sets TTL on first failure (fixed-window start)", async () => {
-    mockCache.get.mockResolvedValue(null);
-    mockCache.incr.mockResolvedValue(1);
-    mockCache.expire.mockResolvedValue(1);
-
-    mockPrisma.user.findFirst.mockResolvedValue(makeUser());
-
-    const bcrypt = await import("bcrypt");
-    vi.mocked(bcrypt.default.compare).mockResolvedValueOnce(false as never);
-
-    await expect(AuthService.login(LOGIN_INPUT)).rejects.toMatchObject({
-      statusCode: 401,
-    });
-
-    expect(mockCache.expire).toHaveBeenCalledWith(
+    expect(mockCache.eval).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
       expect.stringContaining("user@test.com"),
-      15 * 60,
+      expect.any(Number),
     );
   });
 
-  it("does not set TTL on subsequent failures (fixed window, not sliding)", async () => {
+  it("passes the lockout window as TTL in the same atomic call as the increment", async () => {
     mockCache.get.mockResolvedValue(null);
-    mockCache.incr.mockResolvedValue(3);
-    mockCache.expire.mockResolvedValue(1);
+    mockCache.eval.mockResolvedValue(1);
+
+    mockPrisma.user.findFirst.mockResolvedValue(makeUser());
+
+    const bcrypt = await import("bcrypt");
+    vi.mocked(bcrypt.default.compare).mockResolvedValueOnce(false as never);
+
+    await expect(AuthService.login(LOGIN_INPUT)).rejects.toMatchObject({
+      statusCode: 401,
+    });
+
+    expect(mockCache.eval).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
+      expect.stringContaining("user@test.com"),
+      15 * 60,
+    );
+    expect(mockCache.expire).not.toHaveBeenCalled();
+  });
+
+  it("never extends the window with a separate expire on later failures", async () => {
+    mockCache.get.mockResolvedValue(null);
+    mockCache.eval.mockResolvedValue(3);
 
     mockPrisma.user.findFirst.mockResolvedValue(makeUser());
 

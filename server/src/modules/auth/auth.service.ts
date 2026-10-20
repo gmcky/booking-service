@@ -2,6 +2,7 @@ import { prisma } from "../../shared/lib/prisma.js";
 import { AppError } from "../../shared/middlewares/error.handler.js";
 import { logger } from "../../shared/lib/logger.js";
 import { cacheClient } from "../../shared/lib/cache.js";
+import { incrementWithTtl } from "../../shared/lib/fixed-window-counter.js";
 import { parseExpiry } from "../../shared/utils/time.js";
 import type {
   RegisterInput,
@@ -896,10 +897,7 @@ export class AuthService {
   ): Promise<void> {
     try {
       const key = this.lockoutKey(email);
-      const attempts = await cacheClient.incr(key);
-      if (attempts === 1) {
-        await cacheClient.expire(key, env.LOGIN_LOCKOUT_MINUTES * 60);
-      }
+      const attempts = await incrementWithTtl(key, env.LOGIN_LOCKOUT_MINUTES * 60);
       if (attempts >= env.LOGIN_MAX_ATTEMPTS) {
         logger.warn(
           { email, attempts, ip: meta?.ip, userAgent: meta?.userAgent },
@@ -1008,10 +1006,7 @@ export class AuthService {
    */
   static async resendVerificationEmail(userId: string): Promise<void> {
     const key = this.verifyResendKey(userId);
-    const attempts = await cacheClient.incr(key);
-    if (attempts === 1) {
-      await cacheClient.expire(key, RESEND_VERIFICATION_WINDOW_SECONDS);
-    }
+    const attempts = await incrementWithTtl(key, RESEND_VERIFICATION_WINDOW_SECONDS);
     if (attempts > RESEND_VERIFICATION_MAX_ATTEMPTS) {
       logger.warn({ userId, attempts }, "Resend verification email rate limit exceeded");
       throw new AppError(429, "Too many verification emails requested. Please try again later.");
@@ -1071,10 +1066,7 @@ export class AuthService {
    */
   static async forgotPassword(email: string): Promise<void> {
     const key = this.pwdResetRequestKey(email);
-    const attempts = await cacheClient.incr(key);
-    if (attempts === 1) {
-      await cacheClient.expire(key, FORGOT_PASSWORD_WINDOW_SECONDS);
-    }
+    const attempts = await incrementWithTtl(key, FORGOT_PASSWORD_WINDOW_SECONDS);
     if (attempts > FORGOT_PASSWORD_MAX_ATTEMPTS) {
       logger.warn({ email, attempts }, "Forgot-password rate limit exceeded");
       return;

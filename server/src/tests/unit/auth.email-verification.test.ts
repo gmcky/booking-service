@@ -11,7 +11,7 @@ vi.mock("../../shared/lib/cache.js", () => ({
   cacheClient: {
     get: vi.fn(),
     set: vi.fn(),
-    incr: vi.fn(),
+    eval: vi.fn(),
     expire: vi.fn(),
     del: vi.fn(),
     ttl: vi.fn(),
@@ -100,7 +100,7 @@ const mockPrisma = prisma as unknown as DeepMockProxy<PrismaClient>;
 const mockCache = cacheClient as unknown as {
   get: ReturnType<typeof vi.fn>;
   set: ReturnType<typeof vi.fn>;
-  incr: ReturnType<typeof vi.fn>;
+  eval: ReturnType<typeof vi.fn>;
   expire: ReturnType<typeof vi.fn>;
   del: ReturnType<typeof vi.fn>;
   ttl: ReturnType<typeof vi.fn>;
@@ -190,12 +190,18 @@ describe("AuthService — email verification", () => {
 
   describe("resendVerificationEmail", () => {
     it("rotates the token and enqueues a new email when unverified", async () => {
-      mockCache.incr.mockResolvedValue(1);
+      mockCache.eval.mockResolvedValue(1);
       mockPrisma.user.findFirst.mockResolvedValue(makeUser() as never);
 
       await AuthService.resendVerificationEmail("user-1");
 
-      expect(mockCache.expire).toHaveBeenCalledWith("verify_resend:user-1", 60 * 60);
+      expect(mockCache.eval).toHaveBeenCalledWith(
+        expect.any(String),
+        1,
+        "verify_resend:user-1",
+        60 * 60,
+      );
+      expect(mockCache.expire).not.toHaveBeenCalled();
       expect(mockCache.set).toHaveBeenCalledWith(
         "email_verify:user-1",
         expect.any(String),
@@ -209,7 +215,7 @@ describe("AuthService — email verification", () => {
     });
 
     it("no-op when already verified: no token rotation, no email enqueued", async () => {
-      mockCache.incr.mockResolvedValue(1);
+      mockCache.eval.mockResolvedValue(1);
       mockPrisma.user.findFirst.mockResolvedValue(
         makeUser({ emailVerifiedAt: new Date() }) as never,
       );
@@ -221,7 +227,7 @@ describe("AuthService — email verification", () => {
     });
 
     it("blocks the 4th resend within the window with 429", async () => {
-      mockCache.incr
+      mockCache.eval
         .mockResolvedValueOnce(1)
         .mockResolvedValueOnce(2)
         .mockResolvedValueOnce(3)

@@ -7,6 +7,7 @@ import { calculatePagination, createPaginatedResponse } from "../../shared/utils
 import { omitUndefined } from "../../shared/utils/prisma.helpers.js";
 import type { GetUsersQueryInput, UpdateUserInput } from "./user.types.js";
 import { cacheClient, cacheGet, cacheSet } from "../../shared/lib/cache.js";
+import { incrementWithTtl } from "../../shared/lib/fixed-window-counter.js";
 import { emailQueue } from "../../shared/queues/email.queue.js";
 import { randomInt, randomUUID } from "crypto";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -23,6 +24,7 @@ import {
 import { invalidateUserAuthCache } from "../auth/auth.cache.js";
 import { DEMO_USER_EMAIL } from "../../shared/constants/demo-cleanup.js";
 
+const OTP_TTL_SECONDS = 15 * 60;
 const AVATAR_MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024;
 type UserViewMode = "self" | "public";
 type AdminListParams = PaginationParams & {
@@ -432,8 +434,6 @@ export class UserService {
    * OTP challenge for destination email with Redis persistence.
    */
   static async requestEmailChange(userId: string, newEmail: string) {
-    const OTP_TTL_SECONDS = 15 * 60;
-
     const user = await prisma.user.findFirst({
       where: { id: userId, isDeleted: false },
       select: { id: true, email: true, firstName: true },
@@ -497,12 +497,13 @@ export class UserService {
     };
 
     if (otp !== storedOtp) {
-      const attempts = await cacheClient.incr(attemptsKey);
-      if (attempts === 1) {
-        // Counter expiry aligned with challenge TTL.
-        const ttl = await cacheClient.ttl(redisKey);
-        if (ttl > 0) await cacheClient.expire(attemptsKey, ttl);
-      }
+      // Counter expiry aligned with the remaining challenge TTL; the full OTP
+      // window is the fallback so the counter can never be left without a TTL.
+      const challengeTtl = await cacheClient.ttl(redisKey);
+      const attempts = await incrementWithTtl(
+        attemptsKey,
+        challengeTtl > 0 ? challengeTtl : OTP_TTL_SECONDS,
+      );
       if (attempts >= OTP_MAX_ATTEMPTS) {
         await cacheClient.del(redisKey, attemptsKey);
         throw new AppError(429, "Too many incorrect attempts. Please request a new code.");
