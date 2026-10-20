@@ -139,6 +139,22 @@ describe("AuthService — brute-force lockout", () => {
     expect(mockPrisma.user.findFirst).not.toHaveBeenCalled();
   });
 
+  it("gives a locked-out key without a TTL the lockout window instead of locking forever", async () => {
+    mockCache.get.mockResolvedValue("5");
+    mockCache.ttl.mockResolvedValue(-1);
+    mockCache.expire.mockResolvedValue(1);
+
+    await expect(AuthService.login(LOGIN_INPUT)).rejects.toMatchObject({
+      statusCode: 429,
+      message: expect.stringContaining("15 minutes"),
+    });
+
+    expect(mockCache.expire).toHaveBeenCalledWith(
+      expect.stringContaining("user@test.com"),
+      15 * 60,
+    );
+  });
+
   it("leaves the TTL alone when the locked-out key already has one", async () => {
     mockCache.get.mockResolvedValue("5");
     mockCache.ttl.mockResolvedValue(600);

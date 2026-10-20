@@ -870,7 +870,17 @@ export class AuthService {
 
       const attempts = parseInt(raw, 10);
       if (attempts >= env.LOGIN_MAX_ATTEMPTS) {
-        const ttl = await cacheClient.ttl(this.lockoutKey(email));
+        let ttl = await cacheClient.ttl(this.lockoutKey(email));
+        if (ttl === -1) {
+          // Key survived without an expiry (written by the old incr+expire pair
+          // that could die in between); without this it would lock forever.
+          ttl = env.LOGIN_LOCKOUT_MINUTES * 60;
+          await cacheClient
+            .expire(this.lockoutKey(email), ttl)
+            .catch((err: Error) =>
+              logger.warn({ email, error: err.message }, "Failed to repair lockout key TTL"),
+            );
+        }
         const minutesLeft = ttl > 0 ? Math.ceil(ttl / 60) : env.LOGIN_LOCKOUT_MINUTES;
         logger.warn(
           { email, attempts, ttl, ip: meta?.ip, userAgent: meta?.userAgent },
