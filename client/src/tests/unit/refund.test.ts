@@ -58,4 +58,10 @@ describe("calculateRefundPreview", () => {
     expect(result.refundPercent).toBe(100);
     expect(result.refundAmount).toBe(200);
   });
+
+  it("rounds a 50% refund of a fractional total half-up in cents", () => {
+    const result = calculateRefundPreview(checkInHoursFromNow(36), "333.33");
+    expect(result.refundPercent).toBe(50);
+    expect(result.refundAmount).toBe(166.67);
+  });
 });
