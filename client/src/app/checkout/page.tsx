@@ -13,7 +13,7 @@ import { propertyApi } from "@/lib/api/properties";
 import { bookingApi, type BookingWithProperty } from "@/lib/api/bookings";
 import { useAuthStore } from "@/lib/auth/store";
 import { getStripe } from "@/lib/stripe";
-import { formatPrice } from "@/lib/utils/money";
+import { estimateSubtotal, formatPrice } from "@/lib/utils/money";
 import { PHOTO_STRIPES, photoUrl } from "@/lib/utils/photo";
 import { nightsBetween, formatRange } from "@/lib/utils/dates";
 import { queryKeys } from "@/lib/query/keys";
@@ -178,7 +178,7 @@ function CheckoutInner() {
   const effectiveCheckOut = checkOut || booking?.checkOut || "";
 
   const nights = nightsBetween(effectiveCheckIn, effectiveCheckOut);
-  const subtotal = property ? nights * Number(property.pricePerNight) : 0;
+  const subtotal = property ? estimateSubtotal(nights, property.pricePerNight) : 0;
   const totalDisplay = booking ? formatPrice(booking.totalPrice) : formatPrice(subtotal);
 
   const settingUp = bookingMutation.isPending || intentMutation.isPending;

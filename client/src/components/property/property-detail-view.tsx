@@ -38,7 +38,7 @@ import { useAuthStore } from "@/lib/auth/store";
 import { propertyApi } from "@/lib/api/properties";
 import { bookingApi } from "@/lib/api/bookings";
 import { typeLabel } from "@/lib/api/labels";
-import { formatPrice, formatRating } from "@/lib/utils/money";
+import { estimateSubtotal, formatPrice, formatRating } from "@/lib/utils/money";
 import { reviewApi, type ReviewQuery, type ReviewSort, type ReviewStats } from "@/lib/api/reviews";
 import { nightsBetween, toISODate } from "@/lib/utils/dates";
 import { queryKeys } from "@/lib/query/keys";
@@ -500,7 +500,7 @@ function BookingCard({
   }, [checkOut, nextBlockedStart, onCheckOutChange]);
 
   const nights = nightsBetween(checkIn, checkOut);
-  const subtotal = nights * Number(pricePerNight);
+  const subtotal = estimateSubtotal(nights, pricePerNight);
   const canReserve = nights > 0;
 
   const availability = useMutation({

@@ -1,3 +1,5 @@
+import { fromCents, percentOfCents, toCents } from "@/lib/utils/money";
+
 /** Mirrors server/src/modules/payments/payment.helpers.ts calculateRefundPolicy exactly. */
 export const FULL_REFUND_AFTER_HOURS = 48;
 export const PARTIAL_REFUND_AFTER_HOURS = 24;
@@ -19,6 +21,6 @@ export function calculateRefundPreview(checkIn: string, totalPrice: string | num
     refundPercent = PARTIAL_REFUND_PERCENT;
   }
 
-  const price = typeof totalPrice === "string" ? Number(totalPrice) : totalPrice;
-  return { refundPercent, refundAmount: (price * refundPercent) / 100, hoursUntilCheckIn };
+  const refundAmount = fromCents(percentOfCents(toCents(totalPrice), refundPercent));
+  return { refundPercent, refundAmount, hoursUntilCheckIn };
 }
