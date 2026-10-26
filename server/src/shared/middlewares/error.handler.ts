@@ -17,7 +17,24 @@ export class AppError extends Error {
   }
 }
 
+// body-parser tags its failures with `type` and a 4xx `status`; they are
+// client mistakes, so they must not reach Sentry or the 500 branch.
+function isBodyParserError(err: Error): err is Error & { type: string; status: number } {
+  return typeof (err as { type?: unknown }).type === "string" && "status" in err;
+}
+
 export function errorHandler(err: Error, req: Request, res: Response, next: NextFunction) {
+  if (isBodyParserError(err)) {
+    if (err.type === "entity.parse.failed") {
+      logger.warn({ type: err.type }, "Malformed JSON body");
+      return res.status(400).json({ error: "Invalid JSON" });
+    }
+    if (err.type === "entity.too.large") {
+      logger.warn({ type: err.type }, "Request body too large");
+      return res.status(413).json({ error: "Request body too large" });
+    }
+  }
+
   if (err instanceof ZodError) {
     logger.warn({ issues: err.issues }, "Validation error");
     return res.status(400).json({
@@ -41,6 +58,11 @@ export function errorHandler(err: Error, req: Request, res: Response, next: Next
     }
     if (err.code === "P2025") {
       return res.status(404).json({ error: "Resource not found" });
+    }
+    // Serialization conflict that outlived the service-level retry loop:
+    // transient by nature, so tell clients to try again instead of a 500.
+    if (err.code === "P2034") {
+      return res.status(503).set("Retry-After", "1").json({ error: "Service busy, please retry" });
     }
   }
 
