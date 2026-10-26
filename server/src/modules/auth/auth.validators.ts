@@ -16,11 +16,13 @@ export const passwordSchema = z
     },
   );
 
+export const emailSchema = z.string().trim().toLowerCase().email().max(254);
+
 export const registerSchema = z.object({
-  email: z.string().trim().toLowerCase().email(),
+  email: emailSchema,
   password: passwordSchema,
-  firstName: z.string().min(1),
-  lastName: z.string().min(1),
+  firstName: z.string().trim().min(1).max(100),
+  lastName: z.string().trim().min(1).max(100),
 
   phoneNumber: z
     .string()
@@ -39,7 +41,7 @@ export const registerSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email(),
+  email: emailSchema,
   password: z.string().min(1, "Password is required"),
 });
 
@@ -48,7 +50,7 @@ export const verifyEmailSchema = z.object({
 });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().trim().toLowerCase().email(),
+  email: emailSchema,
 });
 
 export const resetPasswordSchema = z.object({

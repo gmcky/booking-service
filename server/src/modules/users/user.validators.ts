@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { emailSchema } from "../auth/auth.validators.js";
 
 const PHONE_NUMBER_REGEX = /^\+?[1-9]\d{9,14}$/;
 const PASSWORD_COMPLEXITY_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).+$/;
@@ -12,8 +13,8 @@ function isAdult(dateOfBirth: Date): boolean {
 
 /** Profile patch whitelist; email changes go through OTP flow. */
 export const updateUserSchema = z.object({
-  firstName: z.string().min(1).optional(),
-  lastName: z.string().min(1).optional(),
+  firstName: z.string().trim().min(1).max(100).optional(),
+  lastName: z.string().trim().min(1).max(100).optional(),
   phoneNumber: z
     .string()
     .trim()
@@ -57,7 +58,11 @@ export const getUsersQuerySchema = z
     dateFrom: z.coerce.date().optional(),
     dateTo: z.coerce.date().optional(),
     search: z.string().trim().min(1).max(100).optional(),
-    isDeleted: z.coerce.boolean().optional(),
+    // z.coerce.boolean() turns the string "false" into true.
+    isDeleted: z
+      .enum(["true", "false"])
+      .transform((value) => value === "true")
+      .optional(),
   })
   .refine(
     ({ dateFrom, dateTo }) => {
@@ -79,7 +84,7 @@ export const getHostReviewsQuerySchema = z.object({
 });
 
 export const requestEmailChangeSchema = z.object({
-  newEmail: z.string().email(),
+  newEmail: emailSchema,
 });
 
 export const confirmEmailChangeSchema = z.object({

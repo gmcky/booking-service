@@ -66,7 +66,6 @@ export async function updateCurrentUser(req: AuthenticatedRequest, res: Response
   res.json(user);
 }
 
-// TODO:   Enforce step-up confirmation token for account deletion.
 /**
  * @route DELETE /api/v1/users/me
  * @access Private
