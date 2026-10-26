@@ -14,3 +14,9 @@ describe("calculatePagination", () => {
     expect(calculatePagination(0, 10)).toEqual({ skip: 0, take: 10 });
   });
 });
+
+describe("calculatePagination ceiling", () => {
+  it("caps take at 100 even when a caller skips validation", () => {
+    expect(calculatePagination(1, 100000)).toEqual({ skip: 0, take: 100 });
+  });
+});

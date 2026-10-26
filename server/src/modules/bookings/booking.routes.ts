@@ -10,6 +10,7 @@ import {
   updateBookingDatesSchema,
   hostBookingsQuerySchema,
   hostCancelRequestSchema,
+  paginationQuerySchema,
 } from "./booking.validators.js";
 
 export const bookingRouter: IRouter = Router();
@@ -66,7 +67,6 @@ bookingRouter.post(
  *               $ref: '#/components/schemas/BlockedDates'
  *       404: { $ref: '#/components/responses/NotFound' }
  */
-// TODO: move blocked-dates route under /properties.
 bookingRouter.get("/:propertyId/blocked-dates", asyncHandler(bookingController.getBlockedDates));
 
 bookingRouter.use(authenticate);
@@ -78,6 +78,9 @@ bookingRouter.use(authenticate);
  *     tags: [Bookings]
  *     summary: List bookings owned by current user (guest or host)
  *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: query, name: page, schema: { type: integer, default: 1 } }
+ *       - { in: query, name: limit, schema: { type: integer, default: 10, maximum: 100 } }
  *     responses:
  *       200:
  *         description: User booking list
@@ -94,7 +97,11 @@ bookingRouter.use(authenticate);
  *               required: [data, pagination]
  *       401: { $ref: '#/components/responses/Unauthorized' }
  */
-bookingRouter.get("/", asyncHandler(bookingController.getUserBookings));
+bookingRouter.get(
+  "/",
+  validate(paginationQuerySchema, "query"),
+  asyncHandler(bookingController.getUserBookings),
+);
 
 /**
  * @openapi

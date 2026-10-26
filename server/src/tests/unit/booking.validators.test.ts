@@ -143,3 +143,27 @@ describe("createBookingSchema", () => {
     expect(result.success).toBe(true);
   });
 });
+
+describe("createBookingSchema date format", () => {
+  const propertyId = "550e8400-e29b-41d4-a716-446655440000";
+
+  it("answers with a validation issue, not an exception, for date-only values", () => {
+    const parse = () =>
+      createBookingSchema.safeParse({
+        propertyId,
+        checkIn: "2099-12-20",
+        checkOut: "2099-12-22",
+        guests: 2,
+      });
+
+    // A throw here surfaced as HTTP 500 (checkIn.getTime is not a function).
+    expect(parse).not.toThrow();
+    const result = parse();
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.map((i) => i.path[0])).toEqual(
+        expect.arrayContaining(["checkIn", "checkOut"]),
+      );
+    }
+  });
+});

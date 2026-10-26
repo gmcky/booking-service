@@ -13,8 +13,7 @@ import type { HostBookingsQueryInput } from "./booking.types.js";
  */
 export async function getUserBookings(req: AuthenticatedRequest, res: Response) {
   const userId = req.user!.id;
-  const page = parseInt(req.query.page as string) || 1;
-  const limit = parseInt(req.query.limit as string) || 10;
+  const { page, limit } = req.query as unknown as { page: number; limit: number };
 
   const result = await BookingService.getUserBookings(userId, { page, limit });
   res.json(result);
