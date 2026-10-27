@@ -37,8 +37,8 @@ declare global {
 // Testcontainers URL. Stripe is mocked per test file, so the key only has to
 // be non-empty for the real client module to construct.
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
-process.env.JWT_ACCESS_SECRET ??= "integration-access-secret";
-process.env.JWT_REFRESH_SECRET ??= "integration-refresh-secret";
+process.env.JWT_ACCESS_SECRET ??= "integration-access-secret-0123456789abcdef";
+process.env.JWT_REFRESH_SECRET ??= "integration-refresh-secret-0123456789abcdef";
 process.env.JWT_ACCESS_EXPIRES_IN ??= "15m";
 process.env.JWT_REFRESH_EXPIRES_IN ??= "7d";
 process.env.GOOGLE_CLIENT_ID ??= "integration-client.apps.googleusercontent.com";

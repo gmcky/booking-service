@@ -5,8 +5,8 @@ import { vi } from "vitest";
 // the no-default vars must exist before any suite imports a module
 // that transitively pulls in config/env.
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
-process.env.JWT_ACCESS_SECRET ??= "unit-test-access-secret";
-process.env.JWT_REFRESH_SECRET ??= "unit-test-refresh-secret";
+process.env.JWT_ACCESS_SECRET ??= "unit-test-access-secret-0123456789abcdef";
+process.env.JWT_REFRESH_SECRET ??= "unit-test-refresh-secret-0123456789abcdef";
 process.env.GOOGLE_CLIENT_ID ??= "unit-test-client-id.apps.googleusercontent.com";
 
 vi.mock("bcrypt", async () => {
