@@ -34,20 +34,7 @@ export function createApiRouter(): Router {
   router.use("/admin", adminRouter);
 
   router.use((req, res) => {
-    res.status(404).json({
-      error: "Route not found",
-      path: req.path,
-      availableRoutes: [
-        "/auth",
-        "/users",
-        "/properties",
-        "/bookings",
-        "/payments",
-        "/reviews",
-        "/favorites",
-        "/admin",
-      ].map((r) => `/api/${env.API_VERSION}${r}`),
-    });
+    res.status(404).json({ error: "Route not found", path: req.path });
   });
 
   return router;

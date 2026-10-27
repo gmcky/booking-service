@@ -72,9 +72,10 @@ const registerLimiter = rateLimit({
 
 /**
  * Caps write traffic on resource modules (properties, bookings, reviews).
- * The global apiLimiter (100/15m) covers reads, but a single IP creating
- * 20 properties/hour is more than any real user; this keeps the demo DB
- * from getting flooded between the daily cleanup runs.
+ * The global apiLimiter (RATE_LIMIT_MAX_REQUESTS per window, 1000/15m by
+ * default) is a read ceiling, but a single IP creating 20 properties/hour
+ * is more than any real user; this keeps the demo DB from getting flooded
+ * between the daily cleanup runs.
  */
 const writeLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
@@ -84,6 +85,18 @@ const writeLimiter = rateLimit({
   store: redisStore("write"),
   message: { error: "Too many write requests. Please try again later." },
 });
+
+// Each of these sends an email (or burns an OTP) per call, so a stricter,
+// per-IP hourly cap keeps them from being used for mail bombing.
+const emailActionLimiter = (prefix: string) =>
+  rateLimit({
+    windowMs: 60 * 60 * 1000, // 1h
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: redisStore(prefix),
+    message: { error: "Too many requests. Please try again in an hour." },
+  });
 
 const writeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const writeMethodLimiter: express.RequestHandler = (req, res, next) => {
@@ -96,8 +109,8 @@ export function createApp(): Application {
   const apiPrefix = `/api/${env.API_VERSION}`;
   const jsonParser = express.json({ limit: "10kb" });
 
-  // Trust the first proxy (needed for accurate client IP when behind load balancers)
-  app.set("trust proxy", 1);
+  // Hop count depends on the deployment (see TRUST_PROXY_HOPS in .env.example).
+  app.set("trust proxy", env.TRUST_PROXY_HOPS);
 
   app.use(traceMiddleware);
   app.use(helmet());
@@ -166,18 +179,27 @@ export function createApp(): Application {
   app.use(`${apiPrefix}/auth/register`, registerLimiter);
   app.use(`${apiPrefix}/auth/login`, loginLimiter);
   app.use(`${apiPrefix}/auth/google`, loginLimiter);
+  app.use(`${apiPrefix}/auth/forgot-password`, emailActionLimiter("forgot-password"));
+  app.use(`${apiPrefix}/auth/resend-verification`, emailActionLimiter("resend-verification"));
+  app.use(`${apiPrefix}/users/me/email/request-change`, emailActionLimiter("email-change"));
   app.use(`${apiPrefix}/properties`, writeMethodLimiter);
   app.use(`${apiPrefix}/bookings`, writeMethodLimiter);
   app.use(`${apiPrefix}/reviews`, writeMethodLimiter);
 
-  const specs = swaggerJsdoc(swaggerOptions);
-  app.get("/api-docs.json", (_req, res) => {
-    res.setHeader("Content-Type", "application/json");
-    res.send(specs);
-  });
-  app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(specs));
+  if (env.SWAGGER_ENABLED) {
+    const specs = swaggerJsdoc(swaggerOptions);
+    app.get("/api-docs.json", (_req, res) => {
+      res.setHeader("Content-Type", "application/json");
+      res.send(specs);
+    });
+    app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(specs));
+  }
 
   app.use(apiPrefix, createApiRouter());
+
+  app.use((_req, res) => {
+    res.status(404).json({ error: "Route not found" });
+  });
 
   Sentry.setupExpressErrorHandler(app);
   app.use(errorHandler);
