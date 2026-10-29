@@ -9,7 +9,7 @@ import { omitUndefined } from "../../shared/utils/prisma.helpers.js";
 import { imageQueue } from "../../shared/queues/image.queue.js";
 import { randomUUID } from "crypto";
 import { mkdir, writeFile } from "node:fs/promises";
-import { resolve, dirname } from "node:path";
+import { resolve, dirname, basename } from "node:path";
 import { emailQueue } from "../../shared/queues/email.queue.js";
 import { cleanupQueue, type CleanupJobName } from "../../shared/queues/cleanup.queue.js";
 import { geocodeQueue } from "../../shared/queues/geocode.queue.js";
@@ -37,6 +37,19 @@ type PropertyViewer = {
 
 // Raw uploads are worker input only â€” never publicly served.
 const RAW_UPLOAD_PREFIX = "uploads/property-temp/";
+const RAW_UPLOAD_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// saveRawImages writes `${userId}-${uuid}` with no extension; accept nothing else.
+function isOwnRawUploadPath(rawPath: string, userId: string): boolean {
+  if (!rawPath.startsWith(RAW_UPLOAD_PREFIX)) return false;
+
+  const name = rawPath.slice(RAW_UPLOAD_PREFIX.length);
+  // A name that survives basename() unchanged has no separators or "..".
+  if (basename(name) !== name || name.includes("\\") || name.includes("\0")) return false;
+
+  const ownPrefix = `${userId}-`;
+  return name.startsWith(ownPrefix) && RAW_UPLOAD_UUID.test(name.slice(ownPrefix.length));
+}
 // Orphaned raw uploads are reaped after this window.
 const RAW_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -369,10 +382,10 @@ export class PropertyService {
   static async create(data: CreatePropertyInput) {
     const { rawImagePaths, ...propertyData } = data;
 
-    // rawImagePaths may only reference the caller's own uploads — the worker
-    // guards against escaping uploads/, not against cross-tenant reuse.
-    const ownedPrefix = `${RAW_UPLOAD_PREFIX}${data.ownerId}-`;
-    if (rawImagePaths.some((p) => !p.startsWith(ownedPrefix))) {
+    // rawImagePaths may only reference the caller's own uploads, in exactly
+    // the shape saveRawImages writes: the worker guards against escaping
+    // uploads/, not against cross-tenant reuse or odd names.
+    if (rawImagePaths.some((p) => !isOwnRawUploadPath(p, data.ownerId))) {
       throw new AppError(400, "Invalid image path");
     }
 
