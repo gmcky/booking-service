@@ -3,6 +3,7 @@ import { redisConnection } from "../lib/redis.js";
 
 export type CleanupJobName =
   | "unlink-property-images"
+  | "delete-storage-objects"
   | "purge-demo-data"
   | "auto-approve-host-cancellations"
   | "expire-unpaid-bookings"
@@ -10,6 +11,12 @@ export type CleanupJobName =
 
 export interface UnlinkPropertyImagesJobData {
   paths: string[];
+}
+
+// Keys are re-validated against the listing's own prefix by the handler.
+export interface DeleteStorageObjectsJobData {
+  propertyId: string;
+  keys: string[];
 }
 
 // Empty payload — handler reads the protected-email constants and live DB state.
@@ -26,6 +33,7 @@ export type PruneRefreshTokensJobData = Record<string, never>;
 
 export type CleanupJobData =
   | UnlinkPropertyImagesJobData
+  | DeleteStorageObjectsJobData
   | PurgeDemoDataJobData
   | AutoApproveHostCancellationsJobData
   | ExpireUnpaidBookingsJobData

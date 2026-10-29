@@ -1,7 +1,8 @@
 /**
  * Cleanup worker. Run via `pnpm worker:cleanup`.
- * Handles two queue jobs:
+ * Handles these queue jobs:
  *   - unlink-property-images: orphan upload files.
+ *   - delete-storage-objects: images a host removed from a listing.
  *   - purge-demo-data: gated by DEMO_CLEANUP_ENABLED. Demo user row stays,
  *     data wiped; all other non-origin users get hard-deleted.
  */
@@ -13,11 +14,13 @@ import { prisma } from "../shared/lib/prisma.js";
 import { redisConnection } from "../shared/lib/redis.js";
 import { logger } from "../shared/lib/logger.js";
 import { env } from "../config/env.js";
+import { deleteListingImages } from "../shared/lib/storage.js";
 import { purgeDemoData } from "../shared/lib/demo-purge.service.js";
 import {
   cleanupQueue,
   type CleanupJobData,
   type CleanupJobName,
+  type DeleteStorageObjectsJobData,
   type UnlinkPropertyImagesJobData,
 } from "../shared/queues/cleanup.queue.js";
 import { DEMO_CLEANUP_REPEATABLE_JOB_ID } from "../shared/constants/demo-cleanup.js";
@@ -110,6 +113,11 @@ async function processCleanup(job: Job<CleanupJobData, void, CleanupJobName>): P
     case "unlink-property-images": {
       const data = job.data as UnlinkPropertyImagesJobData;
       await unlinkPropertyImages(data.paths);
+      break;
+    }
+    case "delete-storage-objects": {
+      const data = job.data as DeleteStorageObjectsJobData;
+      await deleteListingImages(data.propertyId, data.keys);
       break;
     }
     case "purge-demo-data":

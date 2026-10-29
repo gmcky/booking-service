@@ -13,6 +13,7 @@ import { resolve, dirname } from "node:path";
 import { emailQueue } from "../../shared/queues/email.queue.js";
 import { cleanupQueue, type CleanupJobName } from "../../shared/queues/cleanup.queue.js";
 import { geocodeQueue } from "../../shared/queues/geocode.queue.js";
+import { listingImageKeyFromUrl } from "../../shared/lib/storage.js";
 import { suggestAddresses, type SuggestOptions } from "../../shared/lib/geocoder.js";
 import {
   cacheGet,
@@ -368,7 +369,7 @@ export class PropertyService {
   static async create(data: CreatePropertyInput) {
     const { rawImagePaths, ...propertyData } = data;
 
-    // rawImagePaths may only reference the caller's own uploads â€” the worker
+    // rawImagePaths may only reference the caller's own uploads — the worker
     // guards against escaping uploads/, not against cross-tenant reuse.
     const ownedPrefix = `${RAW_UPLOAD_PREFIX}${data.ownerId}-`;
     if (rawImagePaths.some((p) => !p.startsWith(ownedPrefix))) {
@@ -450,14 +451,24 @@ export class PropertyService {
       await geocodeQueue.add("geocode-property", { propertyId: id });
     }
 
-    // Explicit orphaning triggers cleanup job.
+    // Removed images are deleted from object storage. Only keys inside this
+    // listing's own prefix are queued; legacy/seed URLs (external hosts) are
+    // left alone and logged.
     if (data.images !== undefined) {
       const incoming = new Set(data.images);
-      const orphaned = current.images.filter((p) => !incoming.has(p));
+      const keys: string[] = [];
 
-      if (orphaned.length > 0) {
-        const jobName: CleanupJobName = "unlink-property-images";
-        await cleanupQueue.add(jobName, { paths: orphaned });
+      for (const url of current.images) {
+        if (incoming.has(url)) continue;
+
+        const key = listingImageKeyFromUrl(url, id);
+        if (key) keys.push(key);
+        else logger.warn({ propertyId: id, url }, "Removed image is not ours; leaving it in place");
+      }
+
+      if (keys.length > 0) {
+        const jobName: CleanupJobName = "delete-storage-objects";
+        await cleanupQueue.add(jobName, { propertyId: id, keys });
       }
     }
 
