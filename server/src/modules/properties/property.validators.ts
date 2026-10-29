@@ -2,6 +2,7 @@ import prismaClientPkg from "@prisma/client";
 const { Amenity, PropertyType } = prismaClientPkg;
 import { z } from "zod";
 import { sanitizeString } from "../../shared/utils/sanitize.js";
+import { isOwnStorageUrl } from "../../shared/lib/storage.js";
 
 // Both-or-neither: a lone latitude/longitude can't place a pin on the map.
 function refineCoordPair(val: { latitude?: number; longitude?: number }, ctx: z.RefinementCtx) {
@@ -74,8 +75,17 @@ export const updatePropertySchema = z
       .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Must be HH:MM (24h)")
       .nullish(),
     amenities: z.array(z.nativeEnum(Amenity)).max(20).optional(),
-    // Expects finalized CDN URLs only.
-    images: z.array(z.string().url()).max(10).optional(),
+    // Only URLs we served ourselves: anything else would later reach the
+    // storage-delete path or render as a host-chosen external image.
+    images: z
+      .array(
+        z
+          .string()
+          .url()
+          .refine(isOwnStorageUrl, { message: "Image must be hosted on our storage" }),
+      )
+      .max(10)
+      .optional(),
   })
   .superRefine(refineCoordPair);
 
