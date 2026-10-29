@@ -167,4 +167,41 @@ describe("PropertyService.create rawImagePaths ownership guard", () => {
 
     expect(prisma.property.create).not.toHaveBeenCalled();
   });
+
+  const UUID = "11111111-1111-1111-1111-111111111111";
+
+  it.each([
+    ["traversal", "uploads/property-temp/../../.env"],
+    ["sibling dir", `uploads/property-temp/../other/owner-1-${UUID}`],
+    ["nested", `uploads/property-temp/sub/owner-1-${UUID}`],
+    ["backslash", `uploads/property-temp/..\\owner-1-${UUID}`],
+    ["non-uuid suffix", "uploads/property-temp/owner-1-not-a-uuid"],
+    ["extension", `uploads/property-temp/owner-1-${UUID}.php`],
+    ["null byte", `uploads/property-temp/owner-1-${UUID}\0`],
+    ["wrong root", `/etc/uploads/property-temp/owner-1-${UUID}`],
+  ])("rejects a malformed raw path (%s)", async (_label, rawPath) => {
+    const { prisma } = await import("../../shared/lib/prisma.js");
+
+    await expect(PropertyService.create(makeCreateInput([rawPath]) as never)).rejects.toMatchObject(
+      { statusCode: 400, message: "Invalid image path" },
+    );
+
+    expect(prisma.property.create).not.toHaveBeenCalled();
+  });
+
+  it("accepts the exact name saveRawImages produces", async () => {
+    const { prisma } = await import("../../shared/lib/prisma.js");
+    (prisma.property.create as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: "p1",
+      latitude: 1,
+      title: "t",
+      owner: { id: "owner-1", firstName: "A", lastName: "B", email: "a@b.c" },
+    });
+
+    await PropertyService.create(
+      makeCreateInput([`uploads/property-temp/owner-1-${UUID}`]) as never,
+    );
+
+    expect(prisma.property.create).toHaveBeenCalledTimes(1);
+  });
 });

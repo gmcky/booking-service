@@ -1,7 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   createPropertySchema,
   propertyQuerySchema,
+  updatePropertySchema,
 } from "../../modules/properties/property.validators.js";
 
 const baseCreateInput = {
@@ -152,6 +153,43 @@ describe("propertyQuerySchema bounding box", () => {
       maxLat: "53",
       minLng: "4",
       maxLng: "185",
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
+describe("updatePropertySchema images", () => {
+  const BASE = "https://cdn.example.test";
+
+  beforeEach(() => {
+    vi.stubEnv("S3_PUBLIC_URL", BASE);
+    vi.stubEnv("S3_BUCKET", "bucket");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("accepts urls under our public storage base", () => {
+    const result = updatePropertySchema.safeParse({
+      images: [`${BASE}/properties/p1/0.webp`],
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects external urls", () => {
+    const result = updatePropertySchema.safeParse({
+      images: ["https://evil.example.com/a.webp"],
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects a lookalike host that merely shares the base prefix", () => {
+    const result = updatePropertySchema.safeParse({
+      images: [`${BASE}.evil.test/properties/p1/0.webp`],
     });
 
     expect(result.success).toBe(false);
