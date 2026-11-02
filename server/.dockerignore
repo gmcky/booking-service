@@ -68,6 +68,10 @@ tmp
 temp
 *.tmp
 
+# Local-only artifacts (user uploads and repomix dumps must not leak into images)
+uploads/
+repomix-output.xml
+
 # Optional npm cache directory
 .npm
 
