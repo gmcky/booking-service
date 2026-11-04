@@ -18,8 +18,10 @@ interface PurgeStats {
 
 async function purgeUserData(userId: string, deleteRow: boolean): Promise<PurgeStats> {
   return prisma.$transaction(async (tx) => {
-    // Order matters: nullable/no-cascade FKs to User cleared first, then the
-    // big cascades (bookings → payment+review, properties → all) fire.
+    // Order matters: Booking.property and Payment.booking are Restrict, so a
+    // property can't go before its bookings, nor a booking before its payment.
+    // Guests staying at the user's properties are swept too, otherwise the
+    // property delete would be blocked by their bookings.
     // Host reply columns are all-or-nothing (reviews_host_reply_consistency_check),
     // so the reply text and timestamp must be cleared together with the author id.
     const hostReplies = await tx.review.updateMany({
@@ -28,7 +30,9 @@ async function purgeUserData(userId: string, deleteRow: boolean): Promise<PurgeS
     });
     const reviewReports = await tx.reviewReport.deleteMany({ where: { reporterId: userId } });
     const reviews = await tx.review.deleteMany({ where: { userId } });
-    const bookings = await tx.booking.deleteMany({ where: { userId } });
+    const touchedBookings = { OR: [{ userId }, { property: { ownerId: userId } }] };
+    await tx.payment.deleteMany({ where: { booking: touchedBookings } });
+    const bookings = await tx.booking.deleteMany({ where: touchedBookings });
     const properties = await tx.property.deleteMany({ where: { ownerId: userId } });
 
     let userDeleted: 0 | 1 = 0;

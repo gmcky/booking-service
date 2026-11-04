@@ -158,7 +158,7 @@ model Booking {
   review       Review?
   updatedAt    DateTime      @updatedAt
 
-  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
   user     User     @relation(fields: [userId], references: [id])
 
   hostCancellationRequests HostCancellationRequest[]
@@ -307,7 +307,7 @@ model Payment {
   updatedAt      DateTime        @updatedAt
 
   bookingId String  @unique // One payment per booking
-  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
 
   @@index([status])
   @@index([transactionId])
