@@ -35,6 +35,7 @@ function primeTxMocks() {
   mockPrisma.review.updateMany.mockResolvedValue(emptyCounts);
   mockPrisma.reviewReport.deleteMany.mockResolvedValue(emptyCounts);
   mockPrisma.review.deleteMany.mockResolvedValue(emptyCounts);
+  mockPrisma.payment.deleteMany.mockResolvedValue(emptyCounts);
   mockPrisma.booking.deleteMany.mockResolvedValue(emptyCounts);
   mockPrisma.property.deleteMany.mockResolvedValue(emptyCounts);
   mockPrisma.user.delete.mockResolvedValue({} as never);
@@ -81,7 +82,7 @@ describe("purgeDemoData", () => {
     await purgeDemoData();
 
     expect(mockPrisma.booking.deleteMany).toHaveBeenCalledWith({
-      where: { userId: "demo-id" },
+      where: { OR: [{ userId: "demo-id" }, { property: { ownerId: "demo-id" } }] },
     });
     expect(mockPrisma.user.delete).toHaveBeenCalledTimes(1);
     expect(mockPrisma.user.delete).toHaveBeenCalledWith({ where: { id: "visitor-id" } });
@@ -98,6 +99,37 @@ describe("purgeDemoData", () => {
       where: { hostReplyById: "visitor-id" },
       data: { hostReplyText: null, hostReplyCreatedAt: null, hostReplyById: null },
     });
+  });
+
+  it("deletes payments, bookings, properties, then the user, in that order", async () => {
+    mockPrisma.user.findMany.mockResolvedValue([
+      { id: "visitor-id", email: "visitor@example.com" },
+    ] as never);
+
+    await purgeDemoData();
+
+    const order = (fn: { mock: { invocationCallOrder: number[] } }) =>
+      fn.mock.invocationCallOrder[0] ?? -1;
+    const steps = [
+      order(mockPrisma.payment.deleteMany),
+      order(mockPrisma.booking.deleteMany),
+      order(mockPrisma.property.deleteMany),
+      order(mockPrisma.user.delete),
+    ];
+    expect(steps[0]).toBeGreaterThan(0);
+    expect(steps).toEqual([...steps].sort((x, y) => x - y));
+  });
+
+  it("purges payments and bookings of guests staying at the user's properties", async () => {
+    mockPrisma.user.findMany.mockResolvedValue([
+      { id: "host-id", email: "host@example.com" },
+    ] as never);
+
+    await purgeDemoData();
+
+    const reach = { OR: [{ userId: "host-id" }, { property: { ownerId: "host-id" } }] };
+    expect(mockPrisma.payment.deleteMany).toHaveBeenCalledWith({ where: { booking: reach } });
+    expect(mockPrisma.booking.deleteMany).toHaveBeenCalledWith({ where: reach });
   });
 
   it("continues with remaining users when one purge transaction fails", async () => {
