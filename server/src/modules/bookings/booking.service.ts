@@ -35,6 +35,10 @@ import { cacheInvalidateNamespace, cacheClient } from "../../shared/lib/cache.js
 import { incrementWithTtl } from "../../shared/lib/fixed-window-counter.js";
 import { sendOpsAlert } from "../../shared/lib/ops-alert.js";
 import { setTimeout as sleep } from "timers/promises";
+import {
+  isSerializationConflict,
+  retryOnSerializationConflict,
+} from "../../shared/utils/serialization-retry.js";
 
 type TransactionClient = Prisma.TransactionClient;
 
@@ -371,23 +375,15 @@ export class BookingService {
         { isolationLevel: "Serializable" },
       );
 
-    // Loop always assigns booking or throws; ! suppresses the definite-assignment error.
-    let booking!: Awaited<ReturnType<typeof runCreateTx>>;
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try {
-        booking = await runCreateTx();
-        break;
-      } catch (err) {
-        if (
-          err instanceof Prisma.PrismaClientKnownRequestError &&
-          err.code === "P2034" &&
-          attempt < 3
-        ) {
-          await sleep(50 * attempt);
-          continue;
-        }
-        throw err;
+    let booking: Awaited<ReturnType<typeof runCreateTx>>;
+    try {
+      booking = await retryOnSerializationConflict(runCreateTx);
+    } catch (err) {
+      // Sustained contention is a clash with other bookings, not a server fault.
+      if (isSerializationConflict(err)) {
+        throw new AppError(409, "Booking could not be completed due to high demand. Try again.");
       }
+      throw err;
     }
 
     // Async enqueue for predictable API latency.
