@@ -72,6 +72,14 @@ function p2034Error() {
   });
 }
 
+// adapter-pg throws this raw (no P2034 wrapper) when 40001 hits a read inside the tx.
+function rawWriteConflict() {
+  return Object.assign(new Error("TransactionWriteConflict"), {
+    name: "DriverAdapterError",
+    cause: { kind: "TransactionWriteConflict" },
+  });
+}
+
 function setupAvailableProperty() {
   mockPrisma.property.findUnique.mockResolvedValue(baseProperty);
   // checkAvailability inside tx
@@ -134,8 +142,30 @@ describe("BookingService.create", () => {
     expect(result).toBeDefined();
     expect(mockPrisma.$transaction).toHaveBeenCalledTimes(3);
     expect(mockSleep).toHaveBeenCalledTimes(2);
-    expect(mockSleep).toHaveBeenNthCalledWith(1, 50);
-    expect(mockSleep).toHaveBeenNthCalledWith(2, 100);
+    // Jittered exponential backoff: each wait is within [base/2, base].
+    const [first, second] = mockSleep.mock.calls.map(([ms]) => ms as number);
+    expect(first).toBeGreaterThanOrEqual(12);
+    expect(first).toBeLessThanOrEqual(25);
+    expect(second).toBeGreaterThanOrEqual(25);
+    expect(second).toBeLessThanOrEqual(50);
+  });
+
+  it("retries a raw adapter write conflict like P2034", async () => {
+    setupAvailableProperty();
+    (mockPrisma.$transaction as any)
+      .mockRejectedValueOnce(rawWriteConflict())
+      .mockImplementation(async (cb: any) => cb(mockPrisma));
+
+    const result = await BookingService.create({
+      propertyId: "property-1",
+      userId: "guest-1",
+      checkIn: FUTURE_CHECK_IN,
+      checkOut: FUTURE_CHECK_OUT,
+      guests: 2,
+    });
+
+    expect(result).toBeDefined();
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(2);
   });
 
   it("rethrows non-P2034 errors without retrying", async () => {
@@ -156,7 +186,7 @@ describe("BookingService.create", () => {
     expect(mockSleep).not.toHaveBeenCalled();
   });
 
-  it("rethrows P2034 after exhausting all 3 attempts", async () => {
+  it("answers 409 instead of 500 after exhausting every attempt", async () => {
     setupAvailableProperty();
     (mockPrisma.$transaction as any).mockRejectedValue(p2034Error());
 
@@ -168,10 +198,10 @@ describe("BookingService.create", () => {
         checkOut: FUTURE_CHECK_OUT,
         guests: 2,
       }),
-    ).rejects.toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+    ).rejects.toMatchObject({ statusCode: 409 });
 
-    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(3);
-    expect(mockSleep).toHaveBeenCalledTimes(2);
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(5);
+    expect(mockSleep).toHaveBeenCalledTimes(4);
   });
 
   it("blocks booking when the refund-velocity limit is reached", async () => {

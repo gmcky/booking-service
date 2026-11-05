@@ -126,10 +126,8 @@ describe("Booking race condition integration", () => {
     await prisma.user.deleteMany();
   });
 
-  it("two concurrent overlapping bookings: exactly one wins, other is rejected", async () => {
-    const host = await registerUser("host");
-
-    const createPropertyRes = await request(app)
+  async function createVillaFor(host: RegisteredUser) {
+    const res = await request(app)
       .post("/api/v1/properties")
       .set("Authorization", `Bearer ${host.accessToken}`)
       .send({
@@ -144,34 +142,74 @@ describe("Booking race condition integration", () => {
         maxGuests: 4,
         amenities: ["WIFI"],
       });
+    expect(res.status).toBe(201);
+    return res.body.id as string;
+  }
 
-    expect(createPropertyRes.status).toBe(201);
-    const propertyId = createPropertyRes.body.id as string;
+  function book(guest: RegisteredUser, propertyId: string, stay: ReturnType<typeof buildIsoRange>) {
+    return request(app)
+      .post("/api/v1/bookings")
+      .set("Authorization", `Bearer ${guest.accessToken}`)
+      .send({ propertyId, checkIn: stay.checkIn, checkOut: stay.checkOut, guests: 2 });
+  }
 
-    const [guestA, guestB] = await Promise.all([registerUser("guest-a"), registerUser("guest-b")]);
-
+  // Unpaid bookings hold no dates, so overlapping pendings from different guests
+  // all succeed. Serializable still aborts some of them with 40001; that must be
+  // retried, never surface as 500.
+  it("concurrent overlapping bookings from different guests all end as 201", async () => {
+    const host = await registerUser("host");
+    const propertyId = await createVillaFor(host);
+    const guests = await Promise.all([1, 2, 3, 4].map((n) => registerUser(`guest-${n}`)));
     const stay = buildIsoRange(10, 3);
 
-    const [resA, resB] = await Promise.all([
-      request(app)
-        .post("/api/v1/bookings")
-        .set("Authorization", `Bearer ${guestA.accessToken}`)
-        .send({ propertyId, checkIn: stay.checkIn, checkOut: stay.checkOut, guests: 2 }),
-      request(app)
-        .post("/api/v1/bookings")
-        .set("Authorization", `Bearer ${guestB.accessToken}`)
-        .send({ propertyId, checkIn: stay.checkIn, checkOut: stay.checkOut, guests: 2 }),
+    const responses = await Promise.all(guests.map((g) => book(g, propertyId, stay)));
+
+    expect(responses.map((r) => r.status)).toEqual([201, 201, 201, 201]);
+    expect(await prisma.booking.count({ where: { propertyId, status: "PENDING" } })).toBe(4);
+  });
+
+  it("same guest double-submitting a stay: exactly one 201, the other 409", async () => {
+    const host = await registerUser("host");
+    const propertyId = await createVillaFor(host);
+    const guest = await registerUser("guest");
+    const stay = buildIsoRange(10, 3);
+
+    const responses = await Promise.all([
+      book(guest, propertyId, stay),
+      book(guest, propertyId, stay),
     ]);
 
-    const statuses = [resA.status, resB.status].sort((a, b) => a - b);
+    expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(await prisma.booking.count({ where: { propertyId } })).toBe(1);
+  });
 
-    // One request must succeed.
-    expect(statuses[0]).toBe(201);
-    // Loser gets 409 (availability conflict caught in tx) or 500 (Postgres P2034 serialization failure).
-    expect([409, 500]).toContain(statuses[1]);
+  it("concurrent bookings over a confirmed stay are all rejected with 409", async () => {
+    const host = await registerUser("host");
+    const propertyId = await createVillaFor(host);
+    const [guestA, guestB, holder] = await Promise.all([
+      registerUser("guest-a"),
+      registerUser("guest-b"),
+      registerUser("holder"),
+    ]);
+    const stay = buildIsoRange(10, 3);
+    await prisma.booking.create({
+      data: {
+        propertyId,
+        userId: holder.id,
+        checkIn: new Date(stay.checkIn),
+        checkOut: new Date(stay.checkOut),
+        guests: 2,
+        totalPrice: 300,
+        status: "CONFIRMED",
+      },
+    });
 
-    // DB invariant: exactly one booking exists for this property.
-    const bookingCount = await prisma.booking.count({ where: { propertyId } });
-    expect(bookingCount).toBe(1);
+    const responses = await Promise.all([
+      book(guestA, propertyId, stay),
+      book(guestB, propertyId, stay),
+    ]);
+
+    expect(responses.map((r) => r.status)).toEqual([409, 409]);
+    expect(await prisma.booking.count({ where: { propertyId } })).toBe(1);
   });
 });
