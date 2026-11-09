@@ -21,6 +21,7 @@ import { env } from "./config/env.js";
 import { errorHandler } from "./shared/middlewares/error.handler.js";
 import { traceMiddleware } from "./shared/middlewares/trace.js";
 import { createApiRouter } from "./api.routes.js";
+import { createHealthRouter } from "./modules/health/health.routes.js";
 import { swaggerOptions } from "./config/swagger.js";
 
 /**
@@ -118,6 +119,7 @@ export function createApp(): Application {
   app.get("/health", (_req, res) => {
     res.status(200).json({ status: "ok" });
   });
+  app.use(createHealthRouter());
 
   const allowedOrigins = env.CORS_ORIGIN.split(",")
     .map((o) => o.trim())
