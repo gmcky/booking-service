@@ -11,6 +11,9 @@ import { Worker, type Job } from "bullmq";
 import { unlink } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { prisma } from "../shared/lib/prisma.js";
+import { createShutdown, quitRedis, registerProcessHandlers } from "../shared/lib/shutdown.js";
+import { cacheClient } from "../shared/lib/cache.js";
+import { emailQueue } from "../shared/queues/email.queue.js";
 import { redisConnection } from "../shared/lib/redis.js";
 import { logger } from "../shared/lib/logger.js";
 import { env } from "../config/env.js";
@@ -282,3 +285,15 @@ await syncExpireUnpaidBookingsSchedule();
 await syncPruneRefreshTokensSchedule();
 
 logger.info("Cleanup worker started");
+
+registerProcessHandlers(
+  createShutdown({
+    steps: [
+      { name: "cleanup worker", close: () => worker.close() },
+      { name: "cleanup queue", close: () => cleanupQueue.close() },
+      { name: "email queue", close: () => emailQueue.close() },
+      { name: "redis cache client", close: () => quitRedis(cacheClient) },
+      { name: "database", close: () => prisma.$disconnect() },
+    ],
+  }),
+);

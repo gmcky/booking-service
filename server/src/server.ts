@@ -3,6 +3,12 @@ import { createApp } from "./app.js";
 import { env } from "./config/env.js";
 import { logger } from "./shared/lib/logger.js";
 import { prisma } from "./shared/lib/prisma.js";
+import { cacheClient } from "./shared/lib/cache.js";
+import { createShutdown, quitRedis, registerProcessHandlers } from "./shared/lib/shutdown.js";
+import { emailQueue } from "./shared/queues/email.queue.js";
+import { imageQueue } from "./shared/queues/image.queue.js";
+import { geocodeQueue } from "./shared/queues/geocode.queue.js";
+import { cleanupQueue } from "./shared/queues/cleanup.queue.js";
 import { payoutQueue, schedulePayoutLifecycleJobs } from "./shared/queues/payout.queue.js";
 
 const app = createApp();
@@ -28,42 +34,25 @@ const server = app.listen(env.PORT, () => {
   );
 });
 
-// Graceful shutdown
-const shutdown = async (signal: string) => {
-  logger.info({ signal }, "Shutting down gracefully");
-
-  server.close(async () => {
-    logger.info("HTTP server closed");
-
-    try {
-      await payoutQueue.close();
-      logger.info("Payout queue connection closed");
-      await prisma.$disconnect();
-      logger.info("Database connection closed");
-      process.exit(0);
-    } catch (error) {
-      logger.error({ error }, "Error during shutdown");
-      process.exit(1);
-    }
-  });
-
-  // Force shutdown after 10 seconds
-  setTimeout(() => {
-    logger.error("Forced shutdown after timeout");
-    process.exit(1);
-  }, 10000);
-};
-
-process.on("SIGTERM", () => shutdown("SIGTERM"));
-process.on("SIGINT", () => shutdown("SIGINT"));
-
-// Handle uncaught exceptions
-process.on("uncaughtException", (error) => {
-  logger.error({ error }, "Uncaught exception");
-  shutdown("uncaughtException");
+const shutdown = createShutdown({
+  steps: [
+    {
+      name: "http server",
+      close: () =>
+        new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+          // Keep-alive sockets would otherwise hold close() until the timeout.
+          server.closeIdleConnections();
+        }),
+    },
+    { name: "email queue", close: () => emailQueue.close() },
+    { name: "image queue", close: () => imageQueue.close() },
+    { name: "geocode queue", close: () => geocodeQueue.close() },
+    { name: "cleanup queue", close: () => cleanupQueue.close() },
+    { name: "payout queue", close: () => payoutQueue.close() },
+    { name: "redis cache client", close: () => quitRedis(cacheClient) },
+    { name: "database", close: () => prisma.$disconnect() },
+  ],
 });
 
-process.on("unhandledRejection", (reason) => {
-  logger.error({ reason }, "Unhandled rejection");
-  shutdown("unhandledRejection");
-});
+registerProcessHandlers(shutdown);

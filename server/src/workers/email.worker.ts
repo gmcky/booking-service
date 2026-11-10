@@ -11,6 +11,7 @@ import { redisConnection } from "../shared/lib/redis.js";
 import { logger } from "../shared/lib/logger.js";
 import { env } from "../config/env.js";
 import { prisma } from "../shared/lib/prisma.js";
+import { createShutdown, registerProcessHandlers } from "../shared/lib/shutdown.js";
 import { isSeedEmail } from "../shared/utils/seed-email.js";
 import { escapeHtml } from "../shared/utils/html-escape.js";
 import type {
@@ -963,3 +964,12 @@ worker.on("failed", (job, error) => {
 });
 
 logger.info("Email worker started");
+
+registerProcessHandlers(
+  createShutdown({
+    steps: [
+      { name: "email worker", close: () => worker.close() },
+      { name: "database", close: () => prisma.$disconnect() },
+    ],
+  }),
+);

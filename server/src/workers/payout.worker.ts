@@ -1,6 +1,7 @@
 import "../instrument.js";
 import { Worker, type Job } from "bullmq";
 import { prisma } from "../shared/lib/prisma.js";
+import { createShutdown, registerProcessHandlers } from "../shared/lib/shutdown.js";
 import { logger } from "../shared/lib/logger.js";
 import { redisConnection } from "../shared/lib/redis.js";
 import { sendOpsAlert } from "../shared/lib/ops-alert.js";
@@ -141,37 +142,11 @@ worker.on("failed", (job, error) => {
 
 logger.info("Payout worker started");
 
-let shuttingDown = false;
-
-const shutdown = async (signal: string) => {
-  if (shuttingDown) return;
-  shuttingDown = true;
-
-  logger.info({ signal }, "Shutting down payout worker gracefully");
-
-  const forceShutdownTimeout = setTimeout(() => {
-    logger.error("Forced payout worker shutdown after timeout");
-    process.exit(1);
-  }, 10_000);
-  forceShutdownTimeout.unref();
-
-  try {
-    await worker.close();
-    logger.info("Payout worker closed");
-    await prisma.$disconnect();
-    logger.info("Database connection closed");
-    clearTimeout(forceShutdownTimeout);
-    process.exit(0);
-  } catch (error) {
-    logger.error({ error }, "Error during payout worker shutdown");
-    process.exit(1);
-  }
-};
-
-process.on("SIGTERM", () => {
-  void shutdown("SIGTERM");
-});
-
-process.on("SIGINT", () => {
-  void shutdown("SIGINT");
-});
+registerProcessHandlers(
+  createShutdown({
+    steps: [
+      { name: "payout worker", close: () => worker.close() },
+      { name: "database", close: () => prisma.$disconnect() },
+    ],
+  }),
+);

@@ -11,7 +11,8 @@ import { redisConnection } from "../shared/lib/redis.js";
 import { logger } from "../shared/lib/logger.js";
 import { prisma } from "../shared/lib/prisma.js";
 import { geocodeAddress } from "../shared/lib/geocoder.js";
-import { cacheDel, cacheInvalidateNamespace } from "../shared/lib/cache.js";
+import { cacheClient, cacheDel, cacheInvalidateNamespace } from "../shared/lib/cache.js";
+import { createShutdown, quitRedis, registerProcessHandlers } from "../shared/lib/shutdown.js";
 import type { GeocodeJobName, GeocodePropertyJobData } from "../shared/queues/geocode.queue.js";
 
 async function geocodeProperty(propertyId: string): Promise<void> {
@@ -108,3 +109,13 @@ worker.on("failed", (job, error) => {
 });
 
 logger.info("Geocode worker started");
+
+registerProcessHandlers(
+  createShutdown({
+    steps: [
+      { name: "geocode worker", close: () => worker.close() },
+      { name: "redis cache client", close: () => quitRedis(cacheClient) },
+      { name: "database", close: () => prisma.$disconnect() },
+    ],
+  }),
+);
