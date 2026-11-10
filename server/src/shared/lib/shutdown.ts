@@ -7,7 +7,8 @@ export interface ShutdownStep {
 }
 
 export interface ShutdownOptions {
-  steps: ShutdownStep[];
+  /** A function is resolved when shutdown starts, so late registrations count. */
+  steps: ShutdownStep[] | (() => ShutdownStep[]);
   timeoutMs?: number;
   exit?: (code: number) => void;
 }
@@ -40,7 +41,7 @@ export function createShutdown({
     timer.unref?.();
 
     let failed = false;
-    for (const step of steps) {
+    for (const step of typeof steps === "function" ? steps() : steps) {
       try {
         await step.close();
         logger.info({ step: step.name }, "Shutdown step done");
@@ -88,4 +89,56 @@ export function registerProcessHandlers(shutdown: (reason: string, exitCode?: nu
       .catch(() => false)
       .then(() => shutdown("uncaughtException", 1));
   });
+}
+
+export type ShutdownPhase = "worker" | "queue" | "redis" | "database";
+
+// Order matters: a running job may still enqueue or query, so workers drain
+// first and shared clients close only after everything that uses them.
+const PHASE_ORDER: ShutdownPhase[] = ["worker", "queue", "redis", "database"];
+
+const registry = new Map<string, ShutdownStep & { phase: ShutdownPhase }>();
+let installed = false;
+
+/**
+ * Production runs every worker in one process (workers/index.ts), so each
+ * worker file registers its own resources here instead of owning a shutdown.
+ * Registering the same name twice is a no-op: shared clients ("database")
+ * are closed once no matter how many workers declare them.
+ */
+export function onShutdown(step: ShutdownStep & { phase: ShutdownPhase }) {
+  if (!registry.has(step.name)) registry.set(step.name, step);
+}
+
+function registeredSteps(): ShutdownStep[] {
+  return PHASE_ORDER.flatMap((phase) => {
+    const group = [...registry.values()].filter((step) => step.phase === phase);
+    if (group.length === 0) return [];
+    // Parallel inside a phase: two workers draining jobs one after another
+    // could together exceed the shutdown timeout.
+    return [
+      {
+        name: `${phase} (${group.map((step) => step.name).join(", ")})`,
+        close: async () => {
+          const results = await Promise.allSettled(group.map((step) => step.close()));
+          const failures = results.filter(
+            (result): result is PromiseRejectedResult => result.status === "rejected",
+          );
+          if (failures.length > 0) {
+            throw new AggregateError(
+              failures.map((failure) => failure.reason),
+              `${failures.length} ${phase} step(s) failed`,
+            );
+          }
+        },
+      },
+    ];
+  });
+}
+
+/** Safe to call from every worker file: handlers are installed once per process. */
+export function installProcessShutdown(options: Pick<ShutdownOptions, "timeoutMs" | "exit"> = {}) {
+  if (installed) return;
+  installed = true;
+  registerProcessHandlers(createShutdown({ steps: registeredSteps, ...options }));
 }

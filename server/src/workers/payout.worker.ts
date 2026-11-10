@@ -1,7 +1,7 @@
 import "../instrument.js";
 import { Worker, type Job } from "bullmq";
 import { prisma } from "../shared/lib/prisma.js";
-import { createShutdown, registerProcessHandlers } from "../shared/lib/shutdown.js";
+import { installProcessShutdown, onShutdown } from "../shared/lib/shutdown.js";
 import { logger } from "../shared/lib/logger.js";
 import { redisConnection } from "../shared/lib/redis.js";
 import { sendOpsAlert } from "../shared/lib/ops-alert.js";
@@ -142,11 +142,6 @@ worker.on("failed", (job, error) => {
 
 logger.info("Payout worker started");
 
-registerProcessHandlers(
-  createShutdown({
-    steps: [
-      { name: "payout worker", close: () => worker.close() },
-      { name: "database", close: () => prisma.$disconnect() },
-    ],
-  }),
-);
+onShutdown({ name: "payout worker", phase: "worker", close: () => worker.close() });
+onShutdown({ name: "database", phase: "database", close: () => prisma.$disconnect() });
+installProcessShutdown();

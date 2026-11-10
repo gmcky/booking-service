@@ -164,3 +164,118 @@ describe("quitRedis", () => {
     expect(client.disconnect).toHaveBeenCalledOnce();
   });
 });
+
+describe("installProcessShutdown", () => {
+  // The registry and the installed flag are module state, so every test gets a fresh module.
+  const load = async () => {
+    vi.resetModules();
+    return await import("../../shared/lib/shutdown.js");
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("registers process handlers once however often it is installed", async () => {
+    const { installProcessShutdown } = await load();
+    const on = vi.spyOn(process, "on").mockImplementation((() => process) as typeof process.on);
+
+    installProcessShutdown();
+    installProcessShutdown();
+    installProcessShutdown();
+
+    expect(on.mock.calls.map(([event]) => event)).toEqual([
+      "SIGTERM",
+      "SIGINT",
+      "unhandledRejection",
+      "uncaughtException",
+    ]);
+  });
+
+  it("runs one shutdown for all workers: workers and queues drain before shared clients, each closed once", async () => {
+    const { installProcessShutdown, onShutdown } = await load();
+    const handlers = new Map<string, () => void>();
+    vi.spyOn(process, "on").mockImplementation(((event: string, fn: () => void) => {
+      handlers.set(event, fn);
+      return process;
+    }) as typeof process.on);
+    const exit = vi.fn();
+    const calls: string[] = [];
+    const record =
+      (name: string, delayMs = 0) =>
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        calls.push(name);
+      };
+    const database = vi.fn(record("database"));
+
+    // Same order as workers/index.ts: each file registers, then installs.
+    onShutdown({ name: "payout worker", phase: "worker", close: record("payout worker", 50) });
+    onShutdown({ name: "database", phase: "database", close: database });
+    installProcessShutdown({ exit });
+    onShutdown({ name: "email worker", phase: "worker", close: record("email worker") });
+    onShutdown({ name: "database", phase: "database", close: database });
+    installProcessShutdown({ exit });
+    onShutdown({ name: "cleanup queue", phase: "queue", close: record("cleanup queue") });
+    onShutdown({ name: "redis cache client", phase: "redis", close: record("redis") });
+
+    vi.useFakeTimers();
+    try {
+      handlers.get("SIGTERM")?.();
+      handlers.get("SIGTERM")?.();
+      handlers.get("SIGINT")?.();
+      await vi.advanceTimersByTimeAsync(100);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(calls).toEqual(["email worker", "payout worker", "cleanup queue", "redis", "database"]);
+    expect(database).toHaveBeenCalledOnce();
+    expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it("does not close shared clients before a slow worker finishes, and exits 1 if one fails", async () => {
+    const { installProcessShutdown, onShutdown } = await load();
+    const handlers = new Map<string, () => void>();
+    vi.spyOn(process, "on").mockImplementation(((event: string, fn: () => void) => {
+      handlers.set(event, fn);
+      return process;
+    }) as typeof process.on);
+    const exit = vi.fn();
+    let payoutDone = false;
+    const database = vi.fn(async () => {
+      expect(payoutDone).toBe(true);
+    });
+
+    onShutdown({
+      name: "payout worker",
+      phase: "worker",
+      close: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        payoutDone = true;
+      },
+    });
+    onShutdown({
+      name: "email worker",
+      phase: "worker",
+      close: () => Promise.reject(new Error("boom")),
+    });
+    onShutdown({ name: "database", phase: "database", close: database });
+    installProcessShutdown({ exit });
+
+    vi.useFakeTimers();
+    try {
+      handlers.get("SIGTERM")?.();
+      await vi.advanceTimersByTimeAsync(5_000);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(database).toHaveBeenCalledOnce();
+    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+  });
+});

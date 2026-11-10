@@ -24,7 +24,7 @@ import { resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Worker, type Job } from "bullmq";
 import { prisma } from "../shared/lib/prisma.js";
-import { createShutdown, registerProcessHandlers } from "../shared/lib/shutdown.js";
+import { installProcessShutdown, onShutdown } from "../shared/lib/shutdown.js";
 import { redisConnection } from "../shared/lib/redis.js";
 import { logger } from "../shared/lib/logger.js";
 import type {
@@ -180,12 +180,7 @@ worker.on("failed", (job, error) => {
 
 logger.info("Image worker started");
 
-registerProcessHandlers(
-  createShutdown({
-    steps: [
-      { name: "image worker", close: () => worker.close() },
-      { name: "cleanup queue", close: () => cleanupQueue.close() },
-      { name: "database", close: () => prisma.$disconnect() },
-    ],
-  }),
-);
+onShutdown({ name: "image worker", phase: "worker", close: () => worker.close() });
+onShutdown({ name: "cleanup queue", phase: "queue", close: () => cleanupQueue.close() });
+onShutdown({ name: "database", phase: "database", close: () => prisma.$disconnect() });
+installProcessShutdown();
