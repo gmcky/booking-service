@@ -4,6 +4,7 @@ import { MulterError } from "multer";
 import { ZodError } from "zod";
 import * as Sentry from "@sentry/node";
 import { logger } from "../lib/logger.js";
+import { isSerializationConflict } from "../utils/serialization-retry.js";
 
 export class AppError extends Error {
   constructor(
@@ -59,11 +60,14 @@ export function errorHandler(err: Error, req: Request, res: Response, next: Next
     if (err.code === "P2025") {
       return res.status(404).json({ error: "Resource not found" });
     }
-    // Serialization conflict that outlived the service-level retry loop:
-    // transient by nature, so tell clients to try again instead of a 500.
-    if (err.code === "P2034") {
-      return res.status(503).set("Retry-After", "1").json({ error: "Service busy, please retry" });
-    }
+  }
+
+  // Serialization conflict that outlived the service-level retry loop:
+  // transient by nature, so tell clients to try again instead of a 500.
+  // Checked outside the Prisma branch: adapter-pg can leak the raw form.
+  if (isSerializationConflict(err)) {
+    logger.warn({ name: err.name }, "Serialization conflict escaped retries");
+    return res.status(503).set("Retry-After", "1").json({ error: "Service busy, please retry" });
   }
 
   if (err instanceof AppError) {
