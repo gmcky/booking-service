@@ -9,6 +9,7 @@ import { emailQueue } from "../../shared/queues/email.queue.js";
 import { sendOpsAlert } from "../../shared/lib/ops-alert.js";
 import { cacheInvalidateNamespace } from "../../shared/lib/cache.js";
 import { setTimeout as sleep } from "timers/promises";
+import { retryOnSerializationConflict } from "../../shared/utils/serialization-retry.js";
 import type Stripe from "stripe";
 import {
   formatDate,
@@ -212,19 +213,8 @@ export class PaymentWebhookService {
         { isolationLevel: "Serializable" },
       );
 
-    let outcome!: Awaited<ReturnType<typeof runRaceTx>>;
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try {
-        outcome = await runRaceTx();
-        break;
-      } catch (err) {
-        if (err instanceof PrismaClientKnownRequestError && err.code === "P2034" && attempt < 3) {
-          await sleep(50 * attempt);
-          continue;
-        }
-        throw err;
-      }
-    }
+    // Exhausted retries rethrow, so the webhook answers 5xx and Stripe redelivers.
+    const outcome = await retryOnSerializationConflict(runRaceTx);
 
     if (outcome === "WON") {
       const captureError = await this.captureAuthorization(paymentIntent.id, bookingId);
