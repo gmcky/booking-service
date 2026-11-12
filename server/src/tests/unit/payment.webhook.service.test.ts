@@ -222,6 +222,45 @@ describe("PaymentWebhookService.handleStripeWebhook", () => {
       expect(mockEmailQueue.add).not.toHaveBeenCalled();
     });
 
+    // adapter-pg throws this raw (no P2034 wrapper) when 40001 aborts a read inside the tx.
+    function rawWriteConflict() {
+      return Object.assign(new Error("TransactionWriteConflict"), {
+        name: "DriverAdapterError",
+        cause: { kind: "TransactionWriteConflict" },
+      });
+    }
+
+    it("retries the race tx on a raw adapter write conflict", async () => {
+      authEvent("evt_raw_conflict");
+      (mockPrisma.booking.findUnique as any).mockResolvedValue(AUTH_BOOKING);
+      (mockPrisma.booking.count as any).mockResolvedValue(0);
+      (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 1 });
+      mockStripe.paymentIntents.capture.mockResolvedValue({ id: "pi_auth" });
+      (mockPrisma.$transaction as any)
+        .mockRejectedValueOnce(rawWriteConflict())
+        .mockImplementation(async (cb: any) => cb(mockPrisma));
+
+      await PaymentWebhookService.handleStripeWebhook("raw", "sig");
+
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(2);
+      expect(mockStripe.paymentIntents.capture).toHaveBeenCalledTimes(1);
+    });
+
+    it("rethrows a raw conflict once retries run out so Stripe redelivers", async () => {
+      authEvent("evt_raw_exhausted");
+      (mockPrisma.booking.findUnique as any).mockResolvedValue(AUTH_BOOKING);
+      (mockPrisma.$transaction as any).mockRejectedValue(rawWriteConflict());
+
+      await expect(PaymentWebhookService.handleStripeWebhook("raw", "sig")).rejects.toMatchObject({
+        name: "DriverAdapterError",
+      });
+
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(5);
+      expect(mockStripe.paymentIntents.capture).not.toHaveBeenCalled();
+      expect(mockStripe.paymentIntents.cancel).not.toHaveBeenCalled();
+      expect(mockPrisma.processedStripeEvent.create).not.toHaveBeenCalled();
+    });
+
     it("keeps the booking when the capture call loses to a duplicate event", async () => {
       // Stripe delivers amount_capturable_updated more than once for the same
       // authorization (seen twice, a second apart, with Cash App Pay). One

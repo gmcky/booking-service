@@ -19,6 +19,14 @@ function buildApp() {
       }),
     );
   });
+  app.get("/raw-conflict", (_req, _res, next) => {
+    next(
+      Object.assign(new Error("TransactionWriteConflict"), {
+        name: "DriverAdapterError",
+        cause: { kind: "TransactionWriteConflict" },
+      }),
+    );
+  });
   app.use(errorHandler);
   return app;
 }
@@ -53,6 +61,14 @@ describe("errorHandler body-parser errors", () => {
 describe("errorHandler Prisma P2034", () => {
   it("answers 503 with Retry-After when a write conflict escapes a retry loop", async () => {
     const res = await request(buildApp()).get("/p2034");
+
+    expect(res.status).toBe(503);
+    expect(res.headers["retry-after"]).toBe("1");
+    expect(res.body).toEqual({ error: "Service busy, please retry" });
+  });
+
+  it("answers 503 for the raw adapter conflict that never becomes a P2034", async () => {
+    const res = await request(buildApp()).get("/raw-conflict");
 
     expect(res.status).toBe(503);
     expect(res.headers["retry-after"]).toBe("1");
