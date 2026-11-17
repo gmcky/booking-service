@@ -65,7 +65,7 @@ For the API directly, everything below happens inside Swagger UI, no terminal re
 
 ## Design decisions
 
-- **No double booking.** Unpaid bookings hold no dates. The overlap check and the confirmation run in one Serializable transaction at the moment the card is authorized, with a retry on serialization conflicts. If two guests race for the same dates, the losing authorization is voided.
+- **No double booking.** Unpaid bookings hold no dates. The overlap check and the confirmation run in one Serializable transaction at the moment the card is authorized, with a retry on serialization conflicts. If two guests race for the same dates, the losing authorization is voided. A PostgreSQL exclusion constraint on confirmed stays enforces the same rule in the database.
 - **Optimistic inventory holds.** Only paid (confirmed) bookings block dates, so abandoned checkouts and booking bots cannot lock a listing. Unpaid bookings expire at check-in or after 24 hours, whichever comes first, and can be resumed from the trips page until then.
 - **Authorize-then-capture payments.** Cards are authorized at checkout and captured only when the booking wins its confirm race. Stale-amount authorizations (booking repriced mid-flight) are voided by the webhook rather than captured. A refund-velocity limit blocks accounts that cycle book-pay-cancel through the free-cancellation window.
 - **JWT rotation with reuse detection.** Refresh tokens are hashed and tracked by jti. Reuse of a token (e.g. from a stolen session) triggers full session invalidation for that user.
