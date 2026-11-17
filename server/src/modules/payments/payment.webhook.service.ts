@@ -9,7 +9,10 @@ import { emailQueue } from "../../shared/queues/email.queue.js";
 import { sendOpsAlert } from "../../shared/lib/ops-alert.js";
 import { cacheInvalidateNamespace } from "../../shared/lib/cache.js";
 import { setTimeout as sleep } from "timers/promises";
-import { retryOnSerializationConflict } from "../../shared/utils/serialization-retry.js";
+import {
+  isExclusionViolation,
+  retryOnSerializationConflict,
+} from "../../shared/utils/serialization-retry.js";
 import type Stripe from "stripe";
 import {
   formatDate,
@@ -214,7 +217,19 @@ export class PaymentWebhookService {
       );
 
     // Exhausted retries rethrow, so the webhook answers 5xx and Stripe redelivers.
-    const outcome = await retryOnSerializationConflict(runRaceTx);
+    let outcome: Awaited<ReturnType<typeof runRaceTx>>;
+    try {
+      outcome = await retryOnSerializationConflict(runRaceTx);
+    } catch (error) {
+      // The bookings_confirmed_no_overlap constraint is the backstop for a
+      // confirm the count above missed: someone else holds these dates.
+      if (!isExclusionViolation(error)) throw error;
+      logger.warn(
+        { bookingId, paymentIntentId: paymentIntent.id },
+        "Confirm rejected by the overlap constraint — treating as lost race",
+      );
+      outcome = "LOST";
+    }
 
     if (outcome === "WON") {
       const captureError = await this.captureAuthorization(paymentIntent.id, bookingId);
@@ -401,81 +416,108 @@ export class PaymentWebhookService {
     let confirmedCount = 0;
     let stale = false;
 
-    await prisma.$transaction(async (tx) => {
-      const existingPayment = await tx.payment.findUnique({
-        where: { bookingId },
-        select: {
-          id: true,
-          status: true,
-          metadata: true,
-        },
-      });
-
-      if (!existingPayment) {
-        const createdPayment = await tx.payment.create({
-          data: {
-            bookingId,
-            amount: amountInMainCurrency,
-            currency: String(paymentIntent.currency ?? "usd").toUpperCase(),
-            provider: "STRIPE",
-            status: "SUCCESS",
-            transactionId: paymentIntent.id,
-            metadata: {
-              stripePayload: {
-                paymentIntentSucceeded: paymentIntentPayload,
-              },
-            },
+    const persistAndConfirm = (confirmBooking: boolean) =>
+      prisma.$transaction(async (tx) => {
+        const existingPayment = await tx.payment.findUnique({
+          where: { bookingId },
+          select: {
+            id: true,
+            status: true,
+            metadata: true,
           },
         });
 
-        updatedPaymentId = createdPayment.id;
-      } else if (existingPayment.status === "SUCCESS") {
-        // Redelivery: nothing to write, but a crash after the payment write
-        // in an earlier run must still be able to finish confirming below.
-        updatedPaymentId = existingPayment.id;
-      } else if (RETRYABLE_PAYMENT_STATUSES.includes(existingPayment.status)) {
-        const existingMetadata = getMetadataObject(existingPayment.metadata);
-        const existingStripePayload = getStripePayloadObject(existingMetadata);
-
-        // Precondition on the write itself: a refund that lands between the
-        // read and this write must not be overwritten with SUCCESS.
-        const moved = await tx.payment.updateMany({
-          where: { id: existingPayment.id, status: { in: RETRYABLE_PAYMENT_STATUSES } },
-          data: {
-            status: "SUCCESS",
-            transactionId: paymentIntent.id,
-            metadata: {
-              ...existingMetadata,
-              stripePayload: {
-                ...existingStripePayload,
-                paymentIntentSucceeded: paymentIntentPayload,
+        if (!existingPayment) {
+          const createdPayment = await tx.payment.create({
+            data: {
+              bookingId,
+              amount: amountInMainCurrency,
+              currency: String(paymentIntent.currency ?? "usd").toUpperCase(),
+              provider: "STRIPE",
+              status: "SUCCESS",
+              transactionId: paymentIntent.id,
+              metadata: {
+                stripePayload: {
+                  paymentIntentSucceeded: paymentIntentPayload,
+                },
               },
             },
-          },
-        });
+          });
 
-        if (moved.count === 0) {
+          updatedPaymentId = createdPayment.id;
+        } else if (existingPayment.status === "SUCCESS") {
+          // Redelivery: nothing to write, but a crash after the payment write
+          // in an earlier run must still be able to finish confirming below.
+          updatedPaymentId = existingPayment.id;
+        } else if (RETRYABLE_PAYMENT_STATUSES.includes(existingPayment.status)) {
+          const existingMetadata = getMetadataObject(existingPayment.metadata);
+          const existingStripePayload = getStripePayloadObject(existingMetadata);
+
+          // Precondition on the write itself: a refund that lands between the
+          // read and this write must not be overwritten with SUCCESS.
+          const moved = await tx.payment.updateMany({
+            where: { id: existingPayment.id, status: { in: RETRYABLE_PAYMENT_STATUSES } },
+            data: {
+              status: "SUCCESS",
+              transactionId: paymentIntent.id,
+              metadata: {
+                ...existingMetadata,
+                stripePayload: {
+                  ...existingStripePayload,
+                  paymentIntentSucceeded: paymentIntentPayload,
+                },
+              },
+            },
+          });
+
+          if (moved.count === 0) {
+            stale = true;
+            return;
+          }
+          updatedPaymentId = existingPayment.id;
+        } else {
+          // REFUND_REQUESTED / REFUND_PROCESSING / REFUNDED: money is already
+          // on its way back. Reviving the payment or confirming the booking
+          // would undo that.
           stale = true;
           return;
         }
-        updatedPaymentId = existingPayment.id;
-      } else {
-        // REFUND_REQUESTED / REFUND_PROCESSING / REFUNDED: money is already
-        // on its way back. Reviving the payment or confirming the booking
-        // would undo that.
-        stale = true;
-        return;
-      }
 
-      // Only a live booking may be confirmed. One cancelled while the guest
-      // was mid-payment (guest cancel, unpaid-expiry sweep) must not be
-      // resurrected; the late charge is refunded below instead.
-      const confirmed = await tx.booking.updateMany({
-        where: { id: bookingId, status: { in: ["PENDING", "CONFIRMED"] } },
-        data: { status: "CONFIRMED" },
+        if (!confirmBooking) {
+          // The dates went to another confirmed booking while this one was
+          // being paid: release it so the refund below cleans up the charge.
+          await tx.booking.updateMany({
+            where: { id: bookingId, status: "PENDING" },
+            data: { status: "CANCELLED" },
+          });
+          confirmedCount = 0;
+          return;
+        }
+
+        // Only a live booking may be confirmed. One cancelled while the guest
+        // was mid-payment (guest cancel, unpaid-expiry sweep) must not be
+        // resurrected; the late charge is refunded below instead.
+        const confirmed = await tx.booking.updateMany({
+          where: { id: bookingId, status: { in: ["PENDING", "CONFIRMED"] } },
+          data: { status: "CONFIRMED" },
+        });
+        confirmedCount = confirmed.count;
       });
-      confirmedCount = confirmed.count;
-    });
+
+    try {
+      await persistAndConfirm(true);
+    } catch (error) {
+      // The failed statement rolled the whole tx back, payment write included,
+      // so it is replayed without the confirm to still record the charge.
+      if (!isExclusionViolation(error)) throw error;
+      logger.warn(
+        { bookingId, paymentIntentId: paymentIntent.id },
+        "Confirm rejected by the overlap constraint, cancelling and refunding",
+      );
+      updatedPaymentId = null;
+      stale = false;
+      await persistAndConfirm(false);
+    }
 
     if (stale) {
       logger.info(

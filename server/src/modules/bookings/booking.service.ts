@@ -36,6 +36,7 @@ import { incrementWithTtl } from "../../shared/lib/fixed-window-counter.js";
 import { sendOpsAlert } from "../../shared/lib/ops-alert.js";
 import { setTimeout as sleep } from "timers/promises";
 import {
+  isExclusionViolation,
   isSerializationConflict,
   retryOnSerializationConflict,
 } from "../../shared/utils/serialization-retry.js";
@@ -458,10 +459,19 @@ export class BookingService {
       throw new AppError(400, "Cannot mark booking as completed before check-out time");
     }
 
-    const updated = await prisma.booking.update({
-      where: { id },
-      data: { status },
-    });
+    let updated;
+    try {
+      updated = await prisma.booking.update({
+        where: { id },
+        data: { status },
+      });
+    } catch (error) {
+      // Backstop for a confirm racing the availability check above.
+      if (status === "CONFIRMED" && isExclusionViolation(error)) {
+        throw new AppError(409, "Dates were confirmed for another booking in the meantime");
+      }
+      throw error;
+    }
 
     await cacheInvalidateNamespace("properties:search");
 

@@ -219,4 +219,31 @@ describe("BookingService.updateStatus", () => {
       data: { status: "CONFIRMED" },
     });
   });
+
+  it("maps an overlap constraint rejection on confirm to 409", async () => {
+    const booking = {
+      id: "booking-10",
+      userId: "guest-10",
+      status: "PENDING",
+      propertyId: "prop-10",
+      checkIn: new Date("2027-01-10"),
+      checkOut: new Date("2027-01-13"),
+      payment: { status: "SUCCESS" },
+      property: { ownerId: "host-10" },
+    } as any;
+
+    mockPrisma.booking.findUnique.mockResolvedValue(booking);
+    (mockPrisma.booking.count as any).mockResolvedValue(0);
+    (mockPrisma.blockedDate.count as any).mockResolvedValue(0);
+    mockPrisma.booking.update.mockRejectedValue(
+      Object.assign(new Error("exclusion"), {
+        name: "DriverAdapterError",
+        cause: { kind: "postgres", code: "23P01" },
+      }),
+    );
+
+    await expect(
+      BookingService.updateStatus("booking-10", "host-10", "USER", "CONFIRMED"),
+    ).rejects.toMatchObject({ statusCode: 409 });
+  });
 });

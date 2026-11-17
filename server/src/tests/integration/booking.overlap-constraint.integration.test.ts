@@ -6,6 +6,7 @@ const testDoubles = vi.hoisted(() => ({
   capture: vi.fn(),
   cancel: vi.fn(),
   retrieve: vi.fn(),
+  refundCreate: vi.fn(),
   emailAdd: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -17,6 +18,7 @@ vi.mock("../../shared/lib/stripe.js", () => ({
       cancel: testDoubles.cancel,
       retrieve: testDoubles.retrieve,
     },
+    refunds: { create: testDoubles.refundCreate },
   },
 }));
 
@@ -134,6 +136,7 @@ describe("Confirmed booking overlap constraint", () => {
     testDoubles.capture.mockReset().mockResolvedValue({});
     testDoubles.cancel.mockReset().mockResolvedValue({});
     testDoubles.retrieve.mockReset().mockResolvedValue({ status: "requires_capture" });
+    testDoubles.refundCreate.mockReset().mockResolvedValue({});
     testDoubles.emailAdd.mockClear();
 
     await prisma.processedStripeEvent.deleteMany();
@@ -267,5 +270,36 @@ describe("Confirmed booking overlap constraint", () => {
       expect.objectContaining({ bookingId: loser.id }),
       expect.anything(),
     );
+  });
+
+  it("refunds a charge that succeeded for a booking whose dates were taken", async () => {
+    const property = await seedProperty();
+    await seedBooking(property.id, stay(10, 3), "CONFIRMED");
+    const late = await seedBooking(property.id, stay(11, 3), "PENDING");
+
+    await PaymentWebhookService.handleStripeWebhook(
+      JSON.stringify({
+        id: "evt_succeeded",
+        type: "payment_intent.succeeded",
+        data: {
+          object: {
+            id: "pi_evt_succeeded",
+            object: "payment_intent",
+            amount: 30000,
+            amount_received: 30000,
+            currency: "usd",
+            status: "succeeded",
+            metadata: { bookingId: late.id },
+          },
+        },
+      }),
+      "sig",
+    );
+
+    const booking = await prisma.booking.findUniqueOrThrow({ where: { id: late.id } });
+    const payment = await prisma.payment.findUniqueOrThrow({ where: { bookingId: late.id } });
+    expect(booking.status).toBe("CANCELLED");
+    expect(payment.status).toBe("REFUND_PROCESSING");
+    expect(testDoubles.refundCreate).toHaveBeenCalledTimes(1);
   });
 });
