@@ -13,6 +13,26 @@ export function isSerializationConflict(err: unknown): boolean {
   return raw?.name === "DriverAdapterError" && raw.cause?.kind === "TransactionWriteConflict";
 }
 
+type DriverCause = { kind?: unknown; code?: unknown; originalCode?: unknown };
+
+/**
+ * Postgres 23P01 from the bookings_confirmed_no_overlap constraint. Prisma 7 with
+ * adapter-pg reports it as P2039 with the driver error under meta; inside an
+ * interactive tx the raw DriverAdapterError can escape unwrapped, as with 40001.
+ */
+export function isExclusionViolation(err: unknown): boolean {
+  const isOverlap = (cause: DriverCause | undefined) =>
+    cause?.kind === "postgres" && (cause.originalCode ?? cause.code) === "23P01";
+
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    const meta = err.meta as { driverAdapterError?: { cause?: DriverCause } } | undefined;
+    return isOverlap(meta?.driverAdapterError?.cause);
+  }
+
+  const raw = err as { name?: unknown; cause?: DriverCause } | null;
+  return raw?.name === "DriverAdapterError" && isOverlap(raw.cause);
+}
+
 /**
  * Re-runs a Serializable transaction on serialization conflicts. The wait is
  * jittered: fixed delays let two aborted transactions collide again in lockstep.

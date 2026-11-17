@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, afterAll, vi } from "vitest";
@@ -88,6 +89,18 @@ beforeAll(async () => {
   pool.on("error", () => {
     // Ignore pool errors during teardown when container is being stopped.
   });
+
+  // db push cannot create what Prisma does not model, so hand-written
+  // constraints are applied from their migration files.
+  await pool.query(
+    readFileSync(
+      resolve(
+        projectRoot,
+        "prisma/migrations/20261117142608_booking_confirmed_no_overlap/migration.sql",
+      ),
+      "utf8",
+    ),
+  );
 
   const adapter = new PrismaPg(pool);
   const prisma = new PrismaClient({
