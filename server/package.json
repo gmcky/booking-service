@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "type": "module",
-  "main": "index.js",
+  "main": "dist/server.js",
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "dev": "tsx watch --exclude bruno/** --env-file=.env.development src/server.ts",
@@ -52,7 +52,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "packageManager": "pnpm@10.30.3",
   "devDependencies": {
     "@faker-js/faker": "^10.6.0",
@@ -123,5 +123,8 @@
       "ioredis": "5.10.0",
       "effect": "3.22.5"
     }
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
