@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import maplibregl from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
 import { BaseMap } from "@/components/map/base-map";
 
 /**

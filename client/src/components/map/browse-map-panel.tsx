@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { ChevronsRight, Loader2, Star, X } from "lucide-react";
-import maplibregl from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
 import { BaseMap, type MapBounds } from "@/components/map/base-map";
 import { PriceMarkers } from "@/components/map/price-markers";
 import { Card } from "@/components/ui/card";
