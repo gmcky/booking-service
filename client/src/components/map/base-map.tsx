@@ -5,6 +5,13 @@ import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { cn } from "@/lib/utils";
 
+// v6 derives the worker URL from a sibling of its own chunk, which a bundler
+// never emits. A relative path (not the bare specifier) is what makes Turbopack
+// emit the file as an asset; going through node_modules keeps it version-matched.
+maplibregl.setWorkerUrl(
+  new URL("../../../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href,
+);
+
 /** OpenFreeMap keyless vector tiles — subtle/muted, matches the app's palette. */
 export const MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
 

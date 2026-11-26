@@ -169,6 +169,7 @@ const maplibreMock = {
   NavigationControl: vi.fn(),
   FullscreenControl: vi.fn(),
   LngLatBounds: MockLngLatBounds,
+  setWorkerUrl: vi.fn(),
 };
 
 vi.mock("maplibre-gl", () => ({ default: maplibreMock, ...maplibreMock }));
