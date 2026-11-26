@@ -59,16 +59,5 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^4.1.8"
-  },
-  "pnpm": {
-    "overrides": {
-      "sharp": "0.35.5",
-      "source-map-js": "1.2.4",
-      "baseline-browser-mapping": "2.11.39",
-      "browserslist": "4.29.6",
-      "caniuse-lite": "1.0.30001828",
-      "electron-to-chromium": "1.5.494",
-      "node-releases": "2.0.65"
-    }
   }
 }
