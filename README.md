@@ -221,7 +221,7 @@ All endpoints under `/api/v1`. Auth via Bearer token (access) + HttpOnly cookie 
 
 ## Testing
 
-CI (`.github/workflows/ci.yml`) runs the server typecheck, format check, and unit tests on every push. Integration tests and the client test suite are not in CI; run them locally. The Playwright e2e suite is run manually (see `client/README.md`).
+CI (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request: server typecheck, format check, dependency audit, unit and integration tests, and the client typecheck, dependency audit, tests and production build. A push to `main` that passes builds the Docker image and deploys it. The Playwright e2e suite runs manually (see `client/README.md`).
 
 ```bash
 # server
