@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import pino, { type LoggerOptions } from "pino";
 import { env } from "../../config/env.js";
 import { getRequestId } from "./context.js";
@@ -13,16 +14,28 @@ export const LOG_REDACT_PATHS = [
   "err.body",
 ] as const;
 
-const transport = env.LOG_PRETTY_PRINT
-  ? {
-      target: "pino-pretty",
-      options: {
-        colorize: true,
-        translateTime: "HH:MM:ss Z",
-        ignore: "pid,hostname",
-      },
-    }
-  : undefined;
+// pino-pretty is a dev dependency and absent from the production image; a
+// copied .env with LOG_PRETTY_PRINT=true must not crash the process at boot.
+function prettyAvailable(): boolean {
+  try {
+    createRequire(import.meta.url).resolve("pino-pretty");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const transport =
+  env.LOG_PRETTY_PRINT && prettyAvailable()
+    ? {
+        target: "pino-pretty",
+        options: {
+          colorize: true,
+          translateTime: "HH:MM:ss Z",
+          ignore: "pid,hostname",
+        },
+      }
+    : undefined;
 
 const mixin = () => {
   const requestId = getRequestId();
