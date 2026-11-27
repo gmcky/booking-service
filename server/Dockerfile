@@ -24,12 +24,30 @@ RUN DATABASE_URL=postgresql://x:x@x:5432/x pnpm prisma generate
 RUN pnpm build
 
 # ====================
+# Production Dependencies Stage
+# ====================
+FROM node:22-alpine AS prod-deps
+
+RUN npm install -g pnpm@10.30.3
+
+WORKDIR /app
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+
+# A fresh --prod install instead of `pnpm prune --prod`: prune can leave the
+# generated Prisma client behind in a virtual-store dir that no longer matches.
+RUN pnpm install --frozen-lockfile --prod
+
+COPY prisma ./prisma
+COPY prisma.config.ts ./prisma.config.ts
+
+# prisma is a runtime dependency (deploy runs `prisma migrate deploy` in this image)
+RUN DATABASE_URL=postgresql://x:x@x:5432/x node_modules/.bin/prisma generate
+
+# ====================
 # Production Stage
 # ====================
 FROM node:22-alpine
-
-# Install pnpm
-RUN npm install -g pnpm@10.30.3
 
 # Install dumb-init for proper signal handling
 RUN apk add --no-cache dumb-init
@@ -40,24 +58,26 @@ RUN addgroup -g 1001 -S nodejs && \
 
 WORKDIR /app
 
-# Copy package files
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# --chown on COPY: a trailing `chown -R` would rewrite every node_modules file
+# into a second layer and roughly double the image size.
+COPY --chown=nodejs:nodejs package.json ./
 
-# Copy built application and dependencies from builder (includes generated Prisma client)
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/prisma ./prisma
-COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
+# Production dependencies only (includes generated Prisma client)
+COPY --from=prod-deps --chown=nodejs:nodejs /app/node_modules ./node_modules
+COPY --from=builder --chown=nodejs:nodejs /app/dist ./dist
+COPY --from=builder --chown=nodejs:nodejs /app/prisma ./prisma
+COPY --from=builder --chown=nodejs:nodejs /app/prisma.config.ts ./prisma.config.ts
 
-# Uploads mountpoint must exist before chown so the named volume
-# inherits nodejs ownership on first mount (empty-volume copy-up).
-RUN mkdir -p uploads
-
-# Change ownership to non-root user
-RUN chown -R nodejs:nodejs /app
+# Uploads mountpoint must exist and be owned by nodejs before first mount so
+# the named volume inherits ownership (empty-volume copy-up).
+RUN mkdir -p uploads && chown nodejs:nodejs /app uploads
 
 # Switch to non-root user
 USER nodejs
+
+# Declared last so a new commit sha only invalidates the final layer
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA
 
 # Expose port
 EXPOSE 3000
