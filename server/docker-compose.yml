@@ -1,7 +1,7 @@
 # Production docker-compose
 services:
   app:
-    image: ghcr.io/gmcky/booking-service-app:latest
+    image: ghcr.io/gmcky/booking-service-app:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: Dockerfile
@@ -33,7 +33,7 @@ services:
       retries: 3
 
   workers:
-    image: ghcr.io/gmcky/booking-service-app:latest
+    image: ghcr.io/gmcky/booking-service-app:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: Dockerfile
@@ -49,6 +49,7 @@ services:
     networks:
       - booking-network
     restart: unless-stopped
+    # The workers process serves no HTTP, so the image HEALTHCHECK (port 3000) would always fail.
     healthcheck:
       disable: true
 
