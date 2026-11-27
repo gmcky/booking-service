@@ -139,6 +139,9 @@ jobs:
     name: Deploy to VPS
     runs-on: ubuntu-latest
     needs: build-and-push
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: read
@@ -153,6 +156,7 @@ jobs:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fingerprint: ${{ secrets.SSH_FINGERPRINT }}
           envs: GHCR_TOKEN,GHCR_USER
           script: |
             set -e
@@ -164,5 +168,21 @@ jobs:
             docker compose pull app workers
             docker compose run --rm --no-deps app node_modules/.bin/prisma migrate deploy
             docker compose up -d
+            # The API port is not published on the host (only the proxy network),
+            # so probe /health from inside the container.
+            healthy=0
+            for i in $(seq 1 30); do
+              if docker compose exec -T app node -e "require('http').get('http://localhost:3000/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"; then
+                healthy=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "$healthy" != 1 ]; then
+              echo "Health check failed after 60s"
+              docker compose logs --tail 50 app
+              docker logout ghcr.io
+              exit 1
+            fi
             docker image prune -f
             docker logout ghcr.io
