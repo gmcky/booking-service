@@ -17,6 +17,7 @@ import { estimateSubtotal, formatPrice } from "@/lib/utils/money";
 import { PHOTO_STRIPES, photoUrl } from "@/lib/utils/photo";
 import { nightsBetween, formatRange } from "@/lib/utils/dates";
 import { queryKeys } from "@/lib/query/keys";
+import { checkoutErrorMessage } from "@/lib/checkout-errors";
 
 export default function CheckoutPage() {
   return (
@@ -75,10 +76,9 @@ function CheckoutInner() {
 
   const property = propertyQuery.data;
 
-  React.useEffect(() => {
-    if (!property) return;
-    setGuests((g) => Math.min(Math.max(g, 1), property.maxGuests));
-  }, [property]);
+  // Derived, not synced through an effect: the stepper state may exceed
+  // maxGuests until the property loads, so the clamp applies where it is used.
+  const guestCount = property ? Math.min(Math.max(guests, 1), property.maxGuests) : guests;
 
   const queryClient = useQueryClient();
 
@@ -88,10 +88,8 @@ function CheckoutInner() {
   });
 
   const bookingMutation = useMutation({
-    mutationFn: async () => {
-      const effectiveGuests = property ? Math.min(Math.max(guests, 1), property.maxGuests) : guests;
-      return bookingApi.create({ propertyId, checkIn, checkOut, guests: effectiveGuests });
-    },
+    mutationFn: async () =>
+      bookingApi.create({ propertyId, checkIn, checkOut, guests: guestCount }),
     onSuccess: (b) => {
       setBooking(b);
       sessionStorage.setItem(resumeKey, b.id);
@@ -102,23 +100,25 @@ function CheckoutInner() {
 
   const authStatus = useAuthStore((s) => s.status);
 
-  const resumedRef = React.useRef(false);
+  const { mutate: createIntent } = intentMutation;
   React.useEffect(() => {
-    if (resumedRef.current) return;
     // Wait for the session bootstrap before firing an authed call: a 401 here
     // mid-refresh races token rotation and gets the whole session revoked.
     if (authStatus !== "authed" && authStatus !== "anon") return;
-    resumedRef.current = true;
     // Explicit deep link wins over the per-trip sessionStorage fallback.
     const storedId = resumeBookingId || sessionStorage.getItem(resumeKey);
     if (!storedId) return;
+    // Unmount, a param change and StrictMode's double run all end up here: only
+    // the latest run may set state or create a payment intent.
+    let cancelled = false;
     bookingApi
       .byId(storedId)
       .then((b) => {
+        if (cancelled) return;
         if (b.status === "PENDING") {
           setBooking(b);
           setGuests(b.guests);
-          intentMutation.mutate(b.id); // idempotent server-side, same clientSecret
+          createIntent(b.id); // idempotent server-side, same clientSecret
         } else if (resumeBookingId) {
           setResumeError(
             b.status === "CANCELLED"
@@ -130,14 +130,17 @@ function CheckoutInner() {
         }
       })
       .catch((err) => {
+        if (cancelled) return;
         if (resumeBookingId) {
-          setResumeError(err instanceof Error ? err.message : "Booking not found.");
+          setResumeError(checkoutErrorMessage(err));
         } else {
           sessionStorage.removeItem(resumeKey);
         }
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authStatus]);
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, resumeBookingId, resumeKey, createIntent]);
 
   function onContinue() {
     if (booking) {
@@ -183,9 +186,9 @@ function CheckoutInner() {
 
   const settingUp = bookingMutation.isPending || intentMutation.isPending;
   const setupError = intentMutation.isError
-    ? (intentMutation.error as Error).message
+    ? checkoutErrorMessage(intentMutation.error)
     : bookingMutation.isError
-      ? (bookingMutation.error as Error).message
+      ? checkoutErrorMessage(bookingMutation.error)
       : "";
 
   const continueLabel = bookingMutation.isPending
@@ -220,28 +223,28 @@ function CheckoutInner() {
             <div>
               <div className="text-sm font-medium">Guests</div>
               <div className="mt-0.5 text-sm text-muted-foreground">
-                {guests} {guests === 1 ? "guest" : "guests"}
+                {guestCount} {guestCount === 1 ? "guest" : "guests"}
               </div>
             </div>
             <div className="flex items-center overflow-hidden rounded-full border border-border">
               <button
                 type="button"
                 aria-label="Fewer guests"
-                onClick={() => setGuests((g) => Math.max(1, g - 1))}
+                onClick={() => setGuests(Math.max(1, guestCount - 1))}
                 className="flex size-[34px] items-center justify-center disabled:opacity-40"
-                disabled={guests <= 1 || Boolean(booking)}
+                disabled={guestCount <= 1 || Boolean(booking)}
               >
                 <Minus className="size-[15px]" />
               </button>
-              <span className="min-w-6 text-center font-mono text-sm">{guests}</span>
+              <span className="min-w-6 text-center font-mono text-sm">{guestCount}</span>
               <button
                 type="button"
                 aria-label="More guests"
                 onClick={() =>
-                  setGuests((g) => Math.min(property?.maxGuests ?? g + 1, g + 1))
+                  setGuests(Math.min(property?.maxGuests ?? guestCount + 1, guestCount + 1))
                 }
                 className="flex size-[34px] items-center justify-center disabled:opacity-40"
-                disabled={(Boolean(property) && guests >= property!.maxGuests) || Boolean(booking)}
+                disabled={(Boolean(property) && guestCount >= property!.maxGuests) || Boolean(booking)}
               >
                 <Plus className="size-[15px]" />
               </button>

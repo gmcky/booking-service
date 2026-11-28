@@ -69,17 +69,18 @@ function deferred<T>() {
 
 function renderPage(strict = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const tree = (
-    <QueryClientProvider client={client}>
-      <CheckoutPage />
-    </QueryClientProvider>
-  );
-  const utils = render(strict ? <React.StrictMode>{tree}</React.StrictMode> : tree);
-  return {
-    ...utils,
-    rerenderPage: () =>
-      utils.rerender(strict ? <React.StrictMode>{tree}</React.StrictMode> : tree),
+  // Fresh elements per call: re-rendering the same element object would bail
+  // out and never re-read the mocked search params.
+  const tree = () => {
+    const page = (
+      <QueryClientProvider client={client}>
+        <CheckoutPage />
+      </QueryClientProvider>
+    );
+    return strict ? <React.StrictMode>{page}</React.StrictMode> : page;
   };
+  const utils = render(tree());
+  return { ...utils, rerenderPage: () => utils.rerender(tree()) };
 }
 
 beforeEach(() => {
