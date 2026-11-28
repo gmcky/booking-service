@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 export function ExploreCta() {
   return (
     <section className="mt-20 flex flex-col items-center gap-4 rounded-2xl bg-muted/50 px-6 py-14 text-center">
-      <h2 className="text-[22px] font-semibold tracking-tight">Haven't found your place yet?</h2>
+      <h2 className="text-[22px] font-semibold tracking-tight">Haven&apos;t found your place yet?</h2>
       <p className="max-w-md text-[15px] text-muted-foreground">
         This is just a taste. Browse every stay with filters, dates and a live map.
       </p>

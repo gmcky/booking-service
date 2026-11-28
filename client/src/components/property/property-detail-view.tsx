@@ -598,7 +598,7 @@ function BookingCard({
           <p className="text-xs text-muted-foreground">Checking availability…</p>
         ) : blockedError ? (
           <p className="text-xs text-amber-600">
-            Couldn't load availability. We'll double-check when you reserve.
+            Couldn&apos;t load availability. We&apos;ll double-check when you reserve.
           </p>
         ) : null}
         {checkInTime || checkOutTime ? (

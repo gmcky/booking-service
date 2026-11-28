@@ -11,7 +11,7 @@ export default function NotFound() {
       <div>
         <h1 className="text-lg font-semibold tracking-tight">Page not found</h1>
         <p className="mt-1.5 max-w-[340px] text-sm text-muted-foreground text-pretty">
-          The page you're looking for doesn't exist or may have moved.
+          The page you&apos;re looking for doesn&apos;t exist or may have moved.
         </p>
       </div>
       <div className="flex items-center gap-2.5">

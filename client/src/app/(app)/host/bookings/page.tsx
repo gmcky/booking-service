@@ -297,10 +297,10 @@ function BookingRow({
                   <AlertDialogHeader>
                     <AlertDialogTitle>Confirm this reservation?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      You're accepting {booking.user.firstName} {booking.user.lastName}'s stay at{" "}
-                      {booking.property.title}. The guest's payment is captured and the dates are
+                      You&apos;re accepting {booking.user.firstName} {booking.user.lastName}&apos;s stay at{" "}
+                      {booking.property.title}. The guest&apos;s payment is captured and the dates are
                       locked on your calendar. After confirming, cancelling needs admin approval and
-                      refunds the guest in full. Only confirm if you're sure you can host.
+                      refunds the guest in full. Only confirm if you&apos;re sure you can host.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
@@ -331,9 +331,9 @@ function BookingRow({
                   <AlertDialogHeader>
                     <AlertDialogTitle>Decline this reservation?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      This declines {booking.user.firstName} {booking.user.lastName}'s request for{" "}
+                      This declines {booking.user.firstName} {booking.user.lastName}&apos;s request for{" "}
                       {booking.property.title} and refunds the guest in full. The dates stay open
-                      for other guests. This can't be undone.
+                      for other guests. This can&apos;t be undone.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>

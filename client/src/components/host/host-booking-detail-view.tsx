@@ -443,8 +443,8 @@ function DeclineDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Decline this reservation?</AlertDialogTitle>
           <AlertDialogDescription>
-            This declines {guestName}'s request and refunds the guest in full. The dates stay open
-            for other guests. This can't be undone.
+            This declines {guestName}&apos;s request and refunds the guest in full. The dates stay open
+            for other guests. This can&apos;t be undone.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
