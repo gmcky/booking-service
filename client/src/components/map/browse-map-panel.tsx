@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useLatest } from "@/lib/hooks/use-latest";
 import Link from "next/link";
 import Image from "next/image";
 import { ChevronsRight, Loader2, Star, X } from "lucide-react";
@@ -77,6 +78,7 @@ export function BrowseMapPanel({
   // immediately pull it back to the full result set.
   const lastFitKeyRef = React.useRef<string | null>(initialBounds ? fitBoundsKey : null);
 
+  const markersRef = useLatest(markers);
   const selected = markers.find((m) => m.id === selectedId) ?? null;
 
   // New search (city/filters changed, not a map pan) — refit to results once
@@ -92,13 +94,13 @@ export function BrowseMapPanel({
     if (!map || markersPending) return;
     if (lastFitKeyRef.current === fitBoundsKey) return;
     lastFitKeyRef.current = fitBoundsKey;
-    const bounds = boundsOf(markers);
+    const bounds = boundsOf(markersRef.current);
     if (bounds) {
       map.fitBounds(bounds, { padding: 64, animate: false, maxZoom: 15 });
     }
-    // Markers themselves aren't a refit trigger — only the key flipping is.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fitBoundsKey, map, markersPending]);
+    // Markers themselves aren't a refit trigger, only the key flipping is, so
+    // they are read through a ref.
+  }, [fitBoundsKey, map, markersPending, markersRef]);
 
   const lastSentBoundsRef = React.useRef<MapBounds | null>(null);
 

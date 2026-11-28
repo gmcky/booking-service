@@ -62,7 +62,6 @@ export function Carousel({
       window.removeEventListener("resize", measure);
     };
     // Re-measure whenever the set of items changes (e.g. data loads in).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [measure, children]);
 
   function scrollByPage(direction: 1 | -1) {

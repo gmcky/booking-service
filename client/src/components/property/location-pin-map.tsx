@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useLatest } from "@/lib/hooks/use-latest";
 import * as maplibregl from "maplibre-gl";
 import { BaseMap } from "@/components/map/base-map";
 
@@ -21,8 +22,7 @@ export function LocationPinMap({
   onChange: (coords: { latitude: number; longitude: number }) => void;
 }) {
   const markerRef = React.useRef<maplibregl.Marker | null>(null);
-  const onChangeRef = React.useRef(onChange);
-  onChangeRef.current = onChange;
+  const onChangeRef = useLatest(onChange);
 
   function handleMapReady(map: maplibregl.Map) {
     const el = document.createElement("div");

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
@@ -53,7 +53,7 @@ export function RegisterForm() {
     defaultValues: { firstName: "", lastName: "", email: "", password: "" },
   });
 
-  const password = form.watch("password");
+  const password = useWatch({ control: form.control, name: "password" });
 
   // Debounced, lazily-loaded scoring: zxcvbn's word lists are ~800kb, so it's
   // dynamically imported instead of bundled into the initial page load.

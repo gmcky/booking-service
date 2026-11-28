@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { CancelBookingDialog } from "@/components/bookings/cancel-booking-dialog";
-import { bookingApi, type BookingDetail, type BookingStatus } from "@/lib/api/bookings";
+import { bookingApi, type BookingDetail } from "@/lib/api/bookings";
 import { paymentStatusLabel } from "@/lib/api/labels";
 import { formatPrice } from "@/lib/utils/money";
 import { formatStreetAddress } from "@/lib/utils/address";

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useLatest } from "@/lib/hooks/use-latest";
 import * as maplibregl from "maplibre-gl";
 import { cn } from "@/lib/utils";
 import { formatPrice } from "@/lib/utils/money";
@@ -53,18 +54,14 @@ export function PriceMarkers({
   onHover,
 }: PriceMarkersProps) {
   const markersRef = React.useRef(new Map<string, MarkerEntry>());
-  const onSelectRef = React.useRef(onSelect);
-  const onHoverRef = React.useRef(onHover);
-  onSelectRef.current = onSelect;
-  onHoverRef.current = onHover;
+  const onSelectRef = useLatest(onSelect);
+  const onHoverRef = useLatest(onHover);
 
   // Read by declutter() so camera-event listeners never need re-binding
   // when the selection changes.
-  const selectionRef = React.useRef({ selectedId, hoveredId });
-  selectionRef.current = { selectedId, hoveredId };
+  const selectionRef = useLatest({ selectedId, hoveredId });
 
-  const declutterRef = React.useRef(() => {});
-  declutterRef.current = () => {
+  const declutter = () => {
     if (!map) return;
     const { selectedId, hoveredId } = selectionRef.current;
     const entries = [...markersRef.current.entries()];
@@ -119,6 +116,7 @@ export function PriceMarkers({
       }
     }
   };
+  const declutterRef = useLatest(declutter);
 
   // Reconcile the marker set against the current property list. Callback
   // identity is read from refs (not a dep here) so a fresh onSelect/onHover
@@ -180,14 +178,13 @@ export function PriceMarkers({
     }
 
     declutterRef.current();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, properties]);
+  }, [map, properties, declutterRef, onHoverRef, onSelectRef]);
 
   // Pill/dot style is selection-dependent, so a selection change is a
   // declutter pass too (the hovered marker must win back a pill slot).
   React.useEffect(() => {
     declutterRef.current();
-  }, [selectedId, hoveredId]);
+  }, [selectedId, hoveredId, declutterRef]);
 
   // Live declutter while the camera moves, rAF-throttled.
   React.useEffect(() => {
@@ -205,7 +202,7 @@ export function PriceMarkers({
       map.off("move", onMove);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [map]);
+  }, [map, declutterRef]);
 
   // Full cleanup on unmount (or if the map instance itself changes).
   React.useEffect(() => {

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useLatest } from "@/lib/hooks/use-latest";
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import { useMutation } from "@tanstack/react-query";
@@ -217,13 +218,12 @@ export function PropertyForm({
 
   // Revoke preview object URLs still held at unmount (e.g. after the
   // post-publish redirect) — removePhoto only covers manual removal.
-  const uploadedRef = React.useRef(uploaded);
-  uploadedRef.current = uploaded;
+  const uploadedRef = useLatest(uploaded);
   React.useEffect(
     () => () => {
       uploadedRef.current.forEach((p) => URL.revokeObjectURL(p.previewUrl));
     },
-    [],
+    [uploadedRef],
   );
 
   // Country suggestions are a client-side match over the ISO list; city and

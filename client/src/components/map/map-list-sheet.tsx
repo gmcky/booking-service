@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useLatest } from "@/lib/hooks/use-latest";
 import {
   animate,
   motion,
@@ -100,8 +101,7 @@ export function MapListSheet({
     [height],
   );
 
-  const snapRef = React.useRef(snap);
-  snapRef.current = snap;
+  const snapRef = useLatest(snap);
 
   // Layout effect, not effect: the sheet's own height is what the offsets are
   // built from, so measuring after paint would show it fully open for a frame
@@ -121,7 +121,7 @@ export function MapListSheet({
   React.useLayoutEffect(() => {
     if (!height) return;
     y.set(offsets[snapRef.current]);
-  }, [height, offsets, y]);
+  }, [height, offsets, y, snapRef]);
 
   React.useEffect(() => {
     if (!height) return;

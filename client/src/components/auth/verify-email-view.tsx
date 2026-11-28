@@ -36,10 +36,8 @@ export function VerifyEmailView({ token }: { token: string | null }) {
         setMessage(err instanceof Error ? err.message : DEFAULT_ERROR);
         setState("error");
       });
-    // Runs once for this token; deliberately excludes `markEmailVerified`
-    // (stable zustand action reference, re-running on it would be wrong anyway).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+    // ranRef keeps this to one verification per mount even if deps change.
+  }, [token, markEmailVerified]);
 
   return (
     <main className="flex flex-1 items-center justify-center p-6">

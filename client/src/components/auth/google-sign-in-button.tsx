@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useLatest } from "@/lib/hooks/use-latest";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useAuthStore } from "@/lib/auth/store";
@@ -77,8 +78,7 @@ export function GoogleSignInButton() {
 
   // Read fresh at callback time instead of closing over a stale value from
   // the render that set up the (one-shot) effect below.
-  const searchParamsRef = useRef(searchParams);
-  searchParamsRef.current = searchParams;
+  const searchParamsRef = useLatest(searchParams);
 
   const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 
@@ -130,7 +130,7 @@ export function GoogleSignInButton() {
     return () => {
       cancelled = true;
     };
-  }, [clientId, router, setAuth]);
+  }, [clientId, router, setAuth, searchParamsRef]);
 
   if (!clientId) return null;
 

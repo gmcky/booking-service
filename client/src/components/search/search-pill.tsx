@@ -481,7 +481,8 @@ export const SearchPill = React.forwardRef<SearchPillHandle, SearchPillProps>(
     });
 
     const detected = useDetectedLocation();
-    const locations = locationsQuery.data ?? [];
+    // Memoised: a fresh [] each render would defeat the memos derived from it.
+    const locations = React.useMemo(() => locationsQuery.data ?? [], [locationsQuery.data]);
     const filteredLocations = React.useMemo(
       () => filterLocations(locations, whereQuery),
       [locations, whereQuery],

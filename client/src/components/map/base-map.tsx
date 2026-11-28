@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useLatest } from "@/lib/hooks/use-latest";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { cn } from "@/lib/utils";
@@ -98,14 +99,10 @@ export function BaseMap({
   // Callbacks are read from refs inside the map's event handlers so the
   // effect below never needs to re-run (and re-create the map) when a
   // parent passes a fresh closure on every render.
-  const onMoveEndRef = React.useRef(onMoveEnd);
-  const onMapClickRef = React.useRef(onMapClick);
-  const onMapPointClickRef = React.useRef(onMapPointClick);
-  const onMapReadyRef = React.useRef(onMapReady);
-  onMoveEndRef.current = onMoveEnd;
-  onMapClickRef.current = onMapClick;
-  onMapPointClickRef.current = onMapPointClick;
-  onMapReadyRef.current = onMapReady;
+  const onMoveEndRef = useLatest(onMoveEnd);
+  const onMapClickRef = useLatest(onMapClick);
+  const onMapPointClickRef = useLatest(onMapPointClick);
+  const onMapReadyRef = useLatest(onMapReady);
 
   React.useEffect(() => {
     if (!containerRef.current || mapRef.current) return;

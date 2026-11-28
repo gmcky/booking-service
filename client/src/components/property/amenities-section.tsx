@@ -54,9 +54,12 @@ export function AmenitiesSection({ amenities }: { amenities: Amenity[] }) {
 }
 
 function AmenityRow({ amenity }: { amenity: Amenity }) {
+  // amenityIcon is a lookup into a fixed module-level map, so the component
+  // identity is stable across renders.
   const Icon = amenityIcon(amenity);
   return (
     <div className="flex items-center gap-3 text-sm">
+      {/* eslint-disable-next-line react-hooks/static-components */}
       <Icon className="size-[18px] shrink-0 text-muted-foreground" />
       {amenityLabel(amenity)}
     </div>

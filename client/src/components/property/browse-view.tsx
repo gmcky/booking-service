@@ -514,6 +514,9 @@ function BrowseResults() {
   // must not throw it away — reopening returns to where they left off, not to
   // the city they typed three pans ago. A camera tagged with a different name,
   // or dropped by a genuinely new search, never applies.
+  // The remembered camera is a snapshot taken when the map session opens; it is
+  // deliberately not state, since writing it must not re-render the browse page.
+  /* eslint-disable react-hooks/refs */
   const cameraMemory = lastCameraRef.current;
   const restoredCamera: [[number, number], [number, number]] | undefined = hasBbox
     ? // While a bbox drives the search it IS the camera, name tag or not. The
@@ -529,6 +532,7 @@ function BrowseResults() {
         sameNamed(cameraMemory.named, namedOf(filters))
       ? cameraMemory.bounds
       : undefined;
+  /* eslint-enable react-hooks/refs */
 
   // Restoring the viewport also has to restore the search it framed. Without
   // this the map reopens on the area the visitor left, while the list beside
@@ -779,6 +783,7 @@ function BrowseResults() {
                   onSelectChange={handleSelectChange}
                   onBoundsChange={updateBounds}
                   onCollapse={collapseMap}
+                  // eslint-disable-next-line react-hooks/refs -- derived from the camera snapshot above
                   initialBounds={restoredCamera}
                   fitBoundsKey={fitBoundsKey}
                 />

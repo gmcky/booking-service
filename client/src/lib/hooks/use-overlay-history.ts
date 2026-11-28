@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useLatest } from "@/lib/hooks/use-latest";
 
 /**
  * Makes a full-screen overlay own a history entry, so the browser's Back (and
@@ -17,8 +18,7 @@ import * as React from "react";
  * the navigation that just happened.
  */
 export function useOverlayHistory(open: boolean, onClose: () => void): () => void {
-  const closeRef = React.useRef(onClose);
-  closeRef.current = onClose;
+  const closeRef = useLatest(onClose);
   const ownedRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -67,7 +67,7 @@ export function useOverlayHistory(open: boolean, onClose: () => void): () => voi
       window.addEventListener("popstate", restore);
       window.history.back();
     };
-  }, [open]);
+  }, [open, closeRef]);
 
   return React.useCallback(() => {
     ownedRef.current = false;
