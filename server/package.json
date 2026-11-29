@@ -49,7 +49,10 @@
     "prepare": "cd .. && git config core.hooksPath .husky || true"
   },
   "lint-staged": {
-    "src/**/*.{ts,tsx}": "prettier --write"
+    "src/**/*.{ts,tsx}": [
+      "prettier --write",
+      "eslint --max-warnings=0"
+    ]
   },
   "keywords": [],
   "author": "",

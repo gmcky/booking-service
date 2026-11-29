@@ -1,2 +1,12 @@
 #!/bin/sh
-cd server && pnpm lint-staged && pnpm typecheck
+# server and client are separate pnpm packages with no root workspace. lint-staged
+# is installed in server only; run from the repo root it picks the nearest config
+# for each staged file (server/package.json, client/.lintstagedrc.json) and runs
+# the tasks inside that package.
+server/node_modules/.bin/lint-staged || exit 1
+
+(cd server && pnpm typecheck) || exit 1
+
+if git diff --cached --name-only | grep -q '^client/'; then
+  (cd client && pnpm typecheck) || exit 1
+fi
