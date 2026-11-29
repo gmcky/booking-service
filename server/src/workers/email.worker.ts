@@ -165,7 +165,7 @@ async function sendBookingCreatedHost(data: BookingCreatedHostJob): Promise<void
     text: [
       `Hi ${data.hostFirstName},`,
       "",
-      `A guest booked your property \"${data.propertyTitle}\" in ${data.propertyCity}.`,
+      `A guest booked your property "${data.propertyTitle}" in ${data.propertyCity}.`,
       "",
       `Guest:     ${data.guestFirstName} ${data.guestLastName}`,
       `Check-in:  ${data.checkIn}`,
@@ -258,7 +258,7 @@ async function sendReviewReceivedHost(data: ReviewReceivedHostJob): Promise<void
     text: [
       `Hi ${data.hostFirstName},`,
       "",
-      `You received a new ${data.rating}-star review for \"${data.propertyTitle}\".`,
+      `You received a new ${data.rating}-star review for "${data.propertyTitle}".`,
       `Guest: ${data.guestFirstName} ${data.guestLastName}`,
       ...(data.comment ? ["", `Comment: ${data.comment}`] : []),
       "",
@@ -316,7 +316,7 @@ async function sendPaymentSuccessGuest(data: PaymentSuccessGuestJob): Promise<vo
     text: [
       `Hi ${data.guestFirstName},`,
       "",
-      `We received your payment for \"${data.propertyTitle}\".`,
+      `We received your payment for "${data.propertyTitle}".`,
       "",
       `Amount paid: ${data.amountPaid.toFixed(2)} ${data.currency}`,
       `Check-in:    ${data.checkIn}`,
@@ -348,7 +348,7 @@ async function sendPaymentSuccessHost(data: PaymentSuccessHostJob): Promise<void
     text: [
       `Hi ${data.hostFirstName},`,
       "",
-      `Payment for booking \"${data.propertyTitle}\" has been confirmed.`,
+      `Payment for booking "${data.propertyTitle}" has been confirmed.`,
       "",
       `Guest:      ${data.guestFirstName} ${data.guestLastName}`,
       `Amount:     ${data.amountPaid.toFixed(2)} ${data.currency}`,
@@ -424,7 +424,7 @@ async function sendRefundProcessedGuest(data: RefundProcessedGuestJob): Promise<
     text: [
       `Hi ${data.guestFirstName},`,
       "",
-      `Your refund request for \"${data.propertyTitle}\" was ${decision}.`,
+      `Your refund request for "${data.propertyTitle}" was ${decision}.`,
       ...(data.reason ? ["", `Reason: ${data.reason}`] : []),
       "",
       `Booking ID: ${data.bookingId}`,
@@ -460,7 +460,7 @@ async function sendRefundProcessedHost(data: RefundProcessedHostJob): Promise<vo
     text: [
       `Hi ${data.hostFirstName},`,
       "",
-      `The booking for \"${data.propertyTitle}\" has been cancelled after a refund was processed.`,
+      `The booking for "${data.propertyTitle}" has been cancelled after a refund was processed.`,
       "",
       `Guest: ${data.guestFirstName} ${data.guestLastName}`,
       `Dates: ${data.checkIn} to ${data.checkOut}`,
