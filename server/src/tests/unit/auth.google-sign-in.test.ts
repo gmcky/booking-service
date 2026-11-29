@@ -163,7 +163,7 @@ describe("AuthService.googleAuth", () => {
         lastName: "Lovelace",
         avatarUrl: "https://example.com/avatar.jpg",
         emailVerifiedAt: new Date(),
-      }) as never,
+      }),
     );
     mockSessionTransaction();
 
@@ -187,8 +187,8 @@ describe("AuthService.googleAuth", () => {
       payload: makeGooglePayload({ email: "user@test.com" }),
     });
     mockPrisma.user.findUnique.mockResolvedValue(null);
-    mockPrisma.user.findFirst.mockResolvedValue(makeUser() as never);
-    mockPrisma.user.update.mockResolvedValue(makeUser({ googleId: "google-sub-123" }) as never);
+    mockPrisma.user.findFirst.mockResolvedValue(makeUser());
+    mockPrisma.user.update.mockResolvedValue(makeUser({ googleId: "google-sub-123" }));
     mockSessionTransaction();
 
     await AuthService.googleAuth(GOOGLE_INPUT);
@@ -205,9 +205,9 @@ describe("AuthService.googleAuth", () => {
       payload: makeGooglePayload({ email: "user@test.com" }),
     });
     mockPrisma.user.findUnique.mockResolvedValue(null);
-    mockPrisma.user.findFirst.mockResolvedValue(makeUser({ emailVerifiedAt: null }) as never);
+    mockPrisma.user.findFirst.mockResolvedValue(makeUser({ emailVerifiedAt: null }));
     mockPrisma.user.update.mockResolvedValue(
-      makeUser({ googleId: "google-sub-123", hasPassword: false }) as never,
+      makeUser({ googleId: "google-sub-123", hasPassword: false }),
     );
     mockSessionTransaction();
 
@@ -236,7 +236,7 @@ describe("AuthService.googleAuth", () => {
       googleId: "google-sub-123",
       hasPassword: false,
     });
-    mockPrisma.user.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(winner as never);
+    mockPrisma.user.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(winner);
     mockPrisma.user.findFirst.mockResolvedValue(null);
     mockPrisma.user.create.mockRejectedValue(
       new PrismaClientKnownRequestError("Unique constraint failed", {
@@ -277,7 +277,7 @@ describe("AuthService.googleAuth", () => {
   it("rejects with 403 when the matched account is suspended", async () => {
     mockJwtVerify.mockResolvedValue({ payload: makeGooglePayload() });
     mockPrisma.user.findUnique.mockResolvedValue(
-      makeUser({ googleId: "google-sub-123", isSuspended: true }) as never,
+      makeUser({ googleId: "google-sub-123", isSuspended: true }),
     );
 
     await expect(AuthService.googleAuth(GOOGLE_INPUT)).rejects.toMatchObject({
@@ -289,7 +289,7 @@ describe("AuthService.googleAuth", () => {
   it("rejects a soft-deleted account found by googleId without touching email lookup or create", async () => {
     mockJwtVerify.mockResolvedValue({ payload: makeGooglePayload() });
     mockPrisma.user.findUnique.mockResolvedValue(
-      makeUser({ googleId: "google-sub-123", isDeleted: true }) as never,
+      makeUser({ googleId: "google-sub-123", isDeleted: true }),
     );
 
     await expect(AuthService.googleAuth(GOOGLE_INPUT)).rejects.toMatchObject({
@@ -303,7 +303,7 @@ describe("AuthService.googleAuth", () => {
   it("signs in an existing Google-linked account on repeat sign-in", async () => {
     mockJwtVerify.mockResolvedValue({ payload: makeGooglePayload() });
     mockPrisma.user.findUnique.mockResolvedValue(
-      makeUser({ googleId: "google-sub-123", hasPassword: false }) as never,
+      makeUser({ googleId: "google-sub-123", hasPassword: false }),
     );
     mockSessionTransaction();
 
@@ -323,7 +323,7 @@ describe("AuthService.login — Google-only accounts", () => {
 
   it("returns the Google sign-in hint and skips bcrypt for a password-less account", async () => {
     mockPrisma.user.findFirst.mockResolvedValue(
-      makeUser({ hasPassword: false, passwordHash: "unusable-dummy-hash" }) as never,
+      makeUser({ hasPassword: false, passwordHash: "unusable-dummy-hash" }),
     );
 
     await expect(

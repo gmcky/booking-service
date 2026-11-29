@@ -89,7 +89,7 @@ describe("BookingService.cancel", () => {
       ...booking,
       status: "CANCELLED",
       payoutStatus: "CANCELLED",
-    } as any;
+    };
 
     mockPrisma.booking.findUnique.mockResolvedValue(booking);
     (mockPrisma.payment.updateMany as any)
@@ -108,7 +108,7 @@ describe("BookingService.cancel", () => {
         email: "host@test.com",
         firstName: "Host",
       });
-    mockEmailQueue.add.mockResolvedValue(undefined as never);
+    mockEmailQueue.add.mockResolvedValue(undefined);
 
     const result = await BookingService.cancel("booking-1", "guest-1", "USER");
 
@@ -211,7 +211,7 @@ describe("BookingService.cancel", () => {
       },
     } as any;
 
-    const cancelledBooking = { ...booking, status: "CANCELLED", payoutStatus: "CANCELLED" } as any;
+    const cancelledBooking = { ...booking, status: "CANCELLED", payoutStatus: "CANCELLED" };
 
     mockPrisma.booking.findUnique.mockResolvedValue(booking);
     (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });
@@ -223,7 +223,7 @@ describe("BookingService.cancel", () => {
     (mockPrisma.user.findUnique as any)
       .mockResolvedValueOnce({ email: "guest@test.com", firstName: "Guest", lastName: "User" })
       .mockResolvedValueOnce({ email: "host@test.com", firstName: "Host" });
-    mockEmailQueue.add.mockResolvedValue(undefined as never);
+    mockEmailQueue.add.mockResolvedValue(undefined);
 
     const result = await BookingService.cancel("booking-retry", "guest-1", "USER");
 
@@ -314,7 +314,7 @@ describe("BookingService.cancel", () => {
       ...booking,
       status: "CANCELLED",
       payoutStatus: "READY",
-    } as any;
+    };
 
     mockPrisma.booking.findUnique.mockResolvedValue(booking);
     (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 1 });
@@ -329,7 +329,7 @@ describe("BookingService.cancel", () => {
         email: "host2@test.com",
         firstName: "Host2",
       });
-    mockEmailQueue.add.mockResolvedValue(undefined as never);
+    mockEmailQueue.add.mockResolvedValue(undefined);
 
     const result = await BookingService.cancel("booking-2", "guest-2", "USER");
 
@@ -382,7 +382,7 @@ describe("BookingService.cancel", () => {
       },
     } as any;
 
-    const cancelledBooking = { ...booking, status: "CANCELLED", payoutStatus: "READY" } as any;
+    const cancelledBooking = { ...booking, status: "CANCELLED", payoutStatus: "READY" };
 
     mockPrisma.booking.findUnique.mockResolvedValue(booking);
     (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });
@@ -392,7 +392,7 @@ describe("BookingService.cancel", () => {
     (mockPrisma.user.findFirst as any)
       .mockResolvedValueOnce({ email: "guest3@test.com", firstName: "Guest3", lastName: "User3" })
       .mockResolvedValueOnce({ email: "host3@test.com", firstName: "Host3" });
-    mockEmailQueue.add.mockResolvedValue(undefined as never);
+    mockEmailQueue.add.mockResolvedValue(undefined);
 
     const result = await BookingService.cancel("booking-partial", "guest-3", "USER");
 
@@ -449,8 +449,8 @@ describe("BookingService.cancel", () => {
     (mockPrisma.payment.updateMany as any).mockResolvedValue({ count: 1 });
     mockStripe.refunds.create.mockResolvedValue({ id: "re_cents" } as any);
     mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma));
-    mockPrisma.booking.update.mockResolvedValue({ ...booking, status: "CANCELLED" } as any);
-    mockEmailQueue.add.mockResolvedValue(undefined as never);
+    mockPrisma.booking.update.mockResolvedValue({ ...booking, status: "CANCELLED" });
+    mockEmailQueue.add.mockResolvedValue(undefined);
 
     const result = await BookingService.cancel("booking-cents", "guest-1", "USER");
 
@@ -502,8 +502,8 @@ describe("BookingService.cancel", () => {
       ...booking,
       status: "CANCELLED",
       payoutStatus: "CANCELLED",
-    } as any);
-    mockEmailQueue.add.mockResolvedValue(undefined as never);
+    });
+    mockEmailQueue.add.mockResolvedValue(undefined);
 
     const result = await BookingService.cancel("booking-recover", "guest-1", "USER");
 
@@ -549,7 +549,7 @@ describe("BookingService.cancel", () => {
       ...unpaid,
       status: "CONFIRMED",
       payment: { ...unpaid.payment, status: "SUCCESS" },
-    } as any;
+    };
 
     mockPrisma.booking.findUnique.mockResolvedValueOnce(unpaid).mockResolvedValueOnce(confirmed);
     // The webhook confirmed the booking between our read and our write.
@@ -561,8 +561,8 @@ describe("BookingService.cancel", () => {
       ...confirmed,
       status: "CANCELLED",
       payoutStatus: "CANCELLED",
-    } as any);
-    mockEmailQueue.add.mockResolvedValue(undefined as never);
+    });
+    mockEmailQueue.add.mockResolvedValue(undefined);
 
     const result = await BookingService.cancel("booking-race", "guest-1", "USER");
 
@@ -597,7 +597,7 @@ describe("BookingService.cancel", () => {
 
     mockPrisma.booking.findUnique
       .mockResolvedValueOnce(unpaid)
-      .mockResolvedValueOnce({ ...unpaid, status: "CANCELLED" } as any);
+      .mockResolvedValueOnce({ ...unpaid, status: "CANCELLED" });
     (mockPrisma.booking.updateMany as any).mockResolvedValue({ count: 0 });
 
     const result = await BookingService.cancel("booking-double", "guest-1", "USER");

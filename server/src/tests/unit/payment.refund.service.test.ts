@@ -321,6 +321,8 @@ describe("PaymentRefundService.requestRefund", () => {
       .mockImplementationOnce(async () => refundedPayment);
     mockPrisma.booking.update.mockResolvedValue({ id: "booking-1" } as any);
     mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma));
+    // mockStripe.refunds.create is typed loosely enough that its callback reads as void-returning.
+    // eslint-disable-next-line @typescript-eslint/no-misused-promises
     mockStripe.refunds.create.mockImplementation(async () => {
       callOrder.push("stripe_call");
       return { id: "re_test_order" } as any;
@@ -465,7 +467,7 @@ describe("PaymentRefundService.requestRefund", () => {
 
     mockPaymentFindUniqueResult(payment);
     mockPaymentUpdateResult(updatedPayment);
-    mockPrisma.user.findMany.mockResolvedValue([] as any);
+    mockPrisma.user.findMany.mockResolvedValue([]);
 
     const result = await PaymentRefundService.requestRefund("payment-1", "user-1", "manual");
 
@@ -517,7 +519,7 @@ describe("PaymentRefundService.requestRefund", () => {
 
     mockPaymentFindUniqueResult(payment);
     mockPaymentUpdateResult(buildPayment({ status: "REFUND_REQUESTED", booking: { checkIn } }));
-    mockPrisma.user.findMany.mockResolvedValue([] as any);
+    mockPrisma.user.findMany.mockResolvedValue([]);
 
     await PaymentRefundService.requestRefund("payment-1", "user-1");
 

@@ -95,7 +95,7 @@ beforeEach(() => {
 
 describe("HostCancellationService.requestCancellation", () => {
   it("404s when the booking is missing", async () => {
-    mockPrisma.booking.findUnique.mockResolvedValue(null as never);
+    mockPrisma.booking.findUnique.mockResolvedValue(null);
     await expect(
       HostCancellationService.requestCancellation("booking-1", HOST_ID, "reason enough"),
     ).rejects.toMatchObject({ statusCode: 404 });
@@ -163,8 +163,8 @@ describe("HostCancellationService.approve", () => {
     mockPrisma.hostCancellationRequest.findUnique.mockResolvedValue(
       buildRequestForFinalize() as never,
     );
-    mockPrisma.payment.updateMany.mockResolvedValue({ count: 1 } as never);
-    mockStripe.refunds.create.mockResolvedValue({ id: "re_1" } as never);
+    mockPrisma.payment.updateMany.mockResolvedValue({ count: 1 });
+    mockStripe.refunds.create.mockResolvedValue({ id: "re_1" });
     mockPrisma.$transaction.mockImplementation((async (cb: any) => cb(mockPrisma)) as never);
     mockPrisma.booking.update.mockResolvedValue({ id: "booking-1" } as never);
     mockPrisma.hostCancellationRequest.update.mockResolvedValue({
@@ -221,9 +221,9 @@ describe("HostCancellationService.approve", () => {
     const req = buildRequestForFinalize() as any;
     req.booking.payment.status = "REFUND_PROCESSING";
     mockPrisma.hostCancellationRequest.findUnique.mockResolvedValue(req as never);
-    mockPrisma.payment.updateMany.mockResolvedValue({ count: 0 } as never); // no SUCCESS row
+    mockPrisma.payment.updateMany.mockResolvedValue({ count: 0 }); // no SUCCESS row
     mockPrisma.payment.findUnique.mockResolvedValue({ status: "REFUND_PROCESSING" } as never);
-    mockStripe.refunds.create.mockResolvedValue({ id: "re_1" } as never);
+    mockStripe.refunds.create.mockResolvedValue({ id: "re_1" });
     mockPrisma.$transaction.mockImplementation((async (cb: any) => cb(mockPrisma)) as never);
     mockPrisma.booking.update.mockResolvedValue({ id: "booking-1" } as never);
     mockPrisma.hostCancellationRequest.update.mockResolvedValue({
@@ -256,7 +256,7 @@ describe("HostCancellationService.approve", () => {
   });
 
   it("404s when the request does not exist", async () => {
-    mockPrisma.hostCancellationRequest.findUnique.mockResolvedValue(null as never);
+    mockPrisma.hostCancellationRequest.findUnique.mockResolvedValue(null);
     await expect(HostCancellationService.approve("missing", ADMIN_ID)).rejects.toMatchObject({
       statusCode: 404,
     });
@@ -322,8 +322,8 @@ describe("HostCancellationService.declinePending", () => {
 
   it("refunds a paid pending booking in full and cancels it as HOST", async () => {
     mockPrisma.booking.findUnique.mockResolvedValue(buildPendingBooking() as never);
-    mockPrisma.payment.updateMany.mockResolvedValue({ count: 1 } as never);
-    mockStripe.refunds.create.mockResolvedValue({ id: "re_1" } as never);
+    mockPrisma.payment.updateMany.mockResolvedValue({ count: 1 });
+    mockStripe.refunds.create.mockResolvedValue({ id: "re_1" });
     mockPrisma.$transaction.mockImplementation((async (cb: any) => cb(mockPrisma)) as never);
     mockPrisma.booking.update.mockResolvedValue({ id: "booking-1", status: "CANCELLED" } as never);
 
@@ -358,8 +358,8 @@ describe("HostCancellationService.declinePending", () => {
         },
       }) as never,
     );
-    mockPrisma.payment.updateMany.mockResolvedValue({ count: 1 } as never);
-    mockStripe.refunds.create.mockResolvedValue({ id: "re_1" } as never);
+    mockPrisma.payment.updateMany.mockResolvedValue({ count: 1 });
+    mockStripe.refunds.create.mockResolvedValue({ id: "re_1" });
     mockPrisma.$transaction.mockImplementation((async (cb: any) => cb(mockPrisma)) as never);
     mockPrisma.booking.update.mockResolvedValue({ id: "booking-1", status: "CANCELLED" } as never);
 
@@ -402,7 +402,7 @@ describe("HostCancellationService.reject", () => {
         },
       } as never)
       .mockResolvedValueOnce({ id: "req-1", status: "REJECTED" } as never);
-    mockPrisma.hostCancellationRequest.updateMany.mockResolvedValue({ count: 1 } as never);
+    mockPrisma.hostCancellationRequest.updateMany.mockResolvedValue({ count: 1 });
 
     await HostCancellationService.reject("req-1", ADMIN_ID, "Not a valid reason");
 
@@ -427,7 +427,7 @@ describe("HostCancellationService.reject", () => {
         },
       } as never)
       .mockResolvedValueOnce({ id: "req-1", status: "APPROVED" } as never);
-    mockPrisma.hostCancellationRequest.updateMany.mockResolvedValue({ count: 0 } as never);
+    mockPrisma.hostCancellationRequest.updateMany.mockResolvedValue({ count: 0 });
 
     await expect(HostCancellationService.reject("req-1", ADMIN_ID)).rejects.toMatchObject({
       statusCode: 400,
@@ -457,8 +457,8 @@ describe("HostCancellationService.autoApproveStale", () => {
     mockPrisma.hostCancellationRequest.findUnique.mockResolvedValue(
       buildRequestForFinalize() as never,
     );
-    mockPrisma.payment.updateMany.mockResolvedValue({ count: 1 } as never);
-    mockStripe.refunds.create.mockResolvedValue({ id: "re_1" } as never);
+    mockPrisma.payment.updateMany.mockResolvedValue({ count: 1 });
+    mockStripe.refunds.create.mockResolvedValue({ id: "re_1" });
     mockPrisma.$transaction.mockImplementation((async (cb: any) => cb(mockPrisma)) as never);
     mockPrisma.booking.update.mockResolvedValue({ id: "booking-1" } as never);
     mockPrisma.hostCancellationRequest.update.mockResolvedValue({

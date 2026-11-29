@@ -149,7 +149,7 @@ describe("AuthService.login — user enumeration hardening", () => {
 
   it("returns Invalid credentials (not a suspension notice) on wrong password for a suspended account", async () => {
     mockPrisma.user.findFirst.mockResolvedValue(makeUser({ isSuspended: true }));
-    mockCompare.mockResolvedValueOnce(false as never);
+    mockCompare.mockResolvedValueOnce(false);
 
     await expect(AuthService.login(LOGIN_INPUT)).rejects.toMatchObject({
       statusCode: 401,
@@ -159,7 +159,7 @@ describe("AuthService.login — user enumeration hardening", () => {
 
   it("discloses suspension only once the password is correct", async () => {
     mockPrisma.user.findFirst.mockResolvedValue(makeUser({ isSuspended: true }));
-    mockCompare.mockResolvedValueOnce(true as never);
+    mockCompare.mockResolvedValueOnce(true);
 
     await expect(AuthService.login(LOGIN_INPUT)).rejects.toMatchObject({
       statusCode: 403,

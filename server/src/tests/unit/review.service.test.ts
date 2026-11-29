@@ -166,7 +166,7 @@ describe("ReviewService", () => {
         hostReplyText: "Thanks for your feedback!",
       });
 
-    mockPrisma.review.updateMany.mockResolvedValue({ count: 1 } as any);
+    mockPrisma.review.updateMany.mockResolvedValue({ count: 1 });
     mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma));
 
     const result = await ReviewService.replyToReview("review-1", {
@@ -193,7 +193,7 @@ describe("ReviewService", () => {
       hostReplyText: null,
       property: { ownerId: "owner-1" },
     } as any);
-    mockPrisma.review.updateMany.mockResolvedValue({ count: 0 } as any);
+    mockPrisma.review.updateMany.mockResolvedValue({ count: 0 });
     mockPrisma.$transaction.mockImplementation(async (cb: any) => cb(mockPrisma));
 
     await expect(

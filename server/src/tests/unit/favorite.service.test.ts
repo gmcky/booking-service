@@ -82,7 +82,7 @@ describe("FavoriteService", () => {
         createdAt: new Date(),
         property: { id: "property-1" },
       };
-      mockPrisma.favorite.upsert.mockResolvedValue(existing as any);
+      mockPrisma.favorite.upsert.mockResolvedValue(existing);
 
       const first = await FavoriteService.add("user-1", "property-1");
       const second = await FavoriteService.add("user-1", "property-1");
@@ -94,7 +94,7 @@ describe("FavoriteService", () => {
 
   describe("remove", () => {
     it("deletes via deleteMany regardless of whether the favorite exists", async () => {
-      mockPrisma.favorite.deleteMany.mockResolvedValue({ count: 0 } as any);
+      mockPrisma.favorite.deleteMany.mockResolvedValue({ count: 0 });
 
       await expect(FavoriteService.remove("user-1", "never-favorited")).resolves.toBeUndefined();
 

@@ -406,7 +406,7 @@ describe("Route authorization integration", () => {
         .setIssuer("booking-service")
         .setAudience("someone-else")
         .setExpirationTime("15m")
-        .sign(new TextEncoder().encode(process.env.JWT_ACCESS_SECRET!));
+        .sign(new TextEncoder().encode(process.env.JWT_ACCESS_SECRET));
       const res = await call("get", "/users/me", token);
       expect(res.status).toBe(401);
     });
@@ -424,7 +424,7 @@ describe("Route authorization integration", () => {
         .setAudience("booking-api")
         .setJti("fake-jti")
         .setExpirationTime("7d")
-        .sign(new TextEncoder().encode(process.env.JWT_REFRESH_SECRET!));
+        .sign(new TextEncoder().encode(process.env.JWT_REFRESH_SECRET));
       const out = await call("get", "/users/me", token);
       expect(out.status).toBe(401);
     });

@@ -20,15 +20,15 @@ vi.mock("../shared/lib/logger.js", () => ({
 
 declare global {
   // Shared singleton used by src/shared/lib/prisma.ts in test mode.
-  // eslint-disable-next-line no-var
+
   var prisma: PrismaClient | undefined;
 
   // Integration test infra references.
-  // eslint-disable-next-line no-var
+
   var __integrationPostgresContainer: StartedPostgreSqlContainer | undefined;
-  // eslint-disable-next-line no-var
+
   var __integrationPrismaClient: PrismaClient | undefined;
-  // eslint-disable-next-line no-var
+
   var __integrationPgPool: Pool | undefined;
 }
 

@@ -54,7 +54,7 @@ describe("BookingService.updateStatus", () => {
     const updatedBooking = {
       ...booking,
       status: "COMPLETED",
-    } as any;
+    };
 
     mockPrisma.booking.findUnique.mockResolvedValue(booking);
     mockPrisma.booking.update.mockResolvedValue(updatedBooking);
