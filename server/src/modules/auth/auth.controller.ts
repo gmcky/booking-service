@@ -182,7 +182,7 @@ function clearRefreshTokenCookie(res: Response) {
 }
 
 function extractRefreshToken(req: Request): string {
-  const token = req.cookies?.[REFRESH_TOKEN_COOKIE_NAME];
+  const token = req.cookies?.[REFRESH_TOKEN_COOKIE_NAME] as string | undefined;
   if (!token) {
     throw new AppError(401, "No refresh token provided");
   }

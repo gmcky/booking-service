@@ -31,6 +31,8 @@ type PayoutRunStats = {
   stuck: number;
 };
 
+// Mock provider has nothing to await yet; keep the async signature the real one will have.
+// eslint-disable-next-line @typescript-eslint/require-await
 async function sendPayoutToHost(params: {
   bookingId: string;
   hostId: string;

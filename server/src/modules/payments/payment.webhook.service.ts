@@ -57,22 +57,16 @@ export class PaymentWebhookService {
     // Handlers must be idempotent; email jobs use jobId for deduplication.
     switch (stripeEvent.type) {
       case "payment_intent.amount_capturable_updated":
-        await this.handlePaymentAuthorized(
-          stripeEvent.data.object as Stripe.PaymentIntent,
-          stripeEvent.id,
-        );
+        await this.handlePaymentAuthorized(stripeEvent.data.object, stripeEvent.id);
         break;
       case "payment_intent.succeeded":
-        await this.handlePaymentSuccess(
-          stripeEvent.data.object as Stripe.PaymentIntent,
-          stripeEvent.id,
-        );
+        await this.handlePaymentSuccess(stripeEvent.data.object, stripeEvent.id);
         break;
       case "payment_intent.payment_failed":
-        await this.handlePaymentFailed(stripeEvent.data.object as Stripe.PaymentIntent);
+        await this.handlePaymentFailed(stripeEvent.data.object);
         break;
       case "charge.refunded":
-        await this.handleChargeRefunded(stripeEvent.data.object as Stripe.Charge, stripeEvent.id);
+        await this.handleChargeRefunded(stripeEvent.data.object, stripeEvent.id);
         break;
       default:
         logger.info({ eventType: stripeEvent.type }, "Unhandled webhook event");
@@ -112,7 +106,7 @@ export class PaymentWebhookService {
     paymentIntent: Stripe.PaymentIntent,
     eventId: string,
   ) {
-    const bookingId = paymentIntent?.metadata?.bookingId as string | undefined;
+    const bookingId = paymentIntent?.metadata?.bookingId;
     if (!bookingId) {
       logger.error(
         { paymentIntentId: paymentIntent?.id },
@@ -326,7 +320,7 @@ export class PaymentWebhookService {
   private static async captureAuthorization(
     paymentIntentId: string,
     bookingId: string,
-  ): Promise<unknown | null> {
+  ): Promise<unknown> {
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         await stripe.paymentIntents.capture(
@@ -399,7 +393,7 @@ export class PaymentWebhookService {
    * Upsert payment state and confirm booking atomically.
    */
   private static async handlePaymentSuccess(paymentIntent: Stripe.PaymentIntent, eventId: string) {
-    const bookingId = paymentIntent?.metadata?.bookingId as string | undefined;
+    const bookingId = paymentIntent?.metadata?.bookingId;
     if (!bookingId) {
       logger.error(
         { paymentIntentId: paymentIntent?.id },
@@ -642,7 +636,7 @@ export class PaymentWebhookService {
    * Mark payment FAILED and persist provider payload.
    */
   private static async handlePaymentFailed(paymentIntent: Stripe.PaymentIntent) {
-    const bookingId = paymentIntent?.metadata?.bookingId as string | undefined;
+    const bookingId = paymentIntent?.metadata?.bookingId;
     if (!bookingId) {
       logger.warn(
         { paymentIntentId: paymentIntent?.id },

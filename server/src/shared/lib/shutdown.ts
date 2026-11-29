@@ -3,7 +3,7 @@ import { logger } from "./logger.js";
 
 export interface ShutdownStep {
   name: string;
-  close: () => Promise<unknown> | unknown;
+  close: () => unknown;
 }
 
 export interface ShutdownOptions {
@@ -126,7 +126,7 @@ function registeredSteps(): ShutdownStep[] {
           );
           if (failures.length > 0) {
             throw new AggregateError(
-              failures.map((failure) => failure.reason),
+              failures.map((failure): unknown => failure.reason),
               `${failures.length} ${phase} step(s) failed`,
             );
           }

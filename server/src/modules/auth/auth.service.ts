@@ -523,7 +523,7 @@ export class AuthService {
       throw new AppError(401, "Invalid refresh token");
     }
 
-    const jti = payload.jti as string | undefined;
+    const jti = payload.jti;
     const userId = payload.userId as string | undefined;
 
     if (!jti || !userId) {
@@ -615,7 +615,7 @@ export class AuthService {
       throw new AppError(401, "Invalid refresh token");
     }
 
-    const jti = payload.jti as string | undefined;
+    const jti = payload.jti;
     const userId = payload.userId as string | undefined;
 
     if (!jti || !userId) {

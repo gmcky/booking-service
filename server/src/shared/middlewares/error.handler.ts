@@ -24,7 +24,7 @@ function isBodyParserError(err: Error): err is Error & { type: string; status: n
   return typeof (err as { type?: unknown }).type === "string" && "status" in err;
 }
 
-export function errorHandler(err: Error, req: Request, res: Response, next: NextFunction) {
+export function errorHandler(err: Error, req: Request, res: Response, _next: NextFunction) {
   if (isBodyParserError(err)) {
     if (err.type === "entity.parse.failed") {
       logger.warn({ type: err.type }, "Malformed JSON body");

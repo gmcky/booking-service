@@ -1,4 +1,4 @@
-import express, { type Response } from "express";
+import type { Request, Response } from "express";
 import type { AuthenticatedRequest } from "../../shared/types/index.js";
 import { getIdParam } from "../../shared/utils/request.helpers.js";
 import { PaymentService } from "./payment.service.js";
@@ -72,7 +72,7 @@ export async function createPaymentIntent(req: AuthenticatedRequest, res: Respon
  * @access Public (no JWT), protected by Stripe signature verification
  * @security Stripe signature verification required.
  */
-export async function handleWebhook(req: express.Request, res: Response) {
+export async function handleWebhook(req: Request, res: Response) {
   const signature = req.headers["stripe-signature"] as string;
 
   if (!signature) {

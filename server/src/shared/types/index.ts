@@ -2,6 +2,7 @@ import type { Request } from "express";
 
 // Global request augmentation keeps auth typing consistent across middleware/controllers.
 declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace -- global augmentation requires a namespace
   namespace Express {
     interface Request {
       user?: {

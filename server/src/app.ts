@@ -12,7 +12,7 @@ import * as Sentry from "@sentry/node";
 
 // pino-http v10+ work with ESM, but keeping require is safe for compatibility
 const require = createRequire(import.meta.url);
-const pinoHttp = require("pino-http");
+const pinoHttp = require("pino-http") as typeof import("pino-http").default;
 
 import swaggerJsdoc from "swagger-jsdoc";
 import swaggerUi from "swagger-ui-express";

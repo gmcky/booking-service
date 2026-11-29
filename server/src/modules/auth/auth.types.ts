@@ -1,11 +1,11 @@
 import type { z } from "zod";
 import {
-  registerSchema,
-  loginSchema,
-  verifyEmailSchema,
-  forgotPasswordSchema,
-  resetPasswordSchema,
-  googleAuthSchema,
+  type registerSchema,
+  type loginSchema,
+  type verifyEmailSchema,
+  type forgotPasswordSchema,
+  type resetPasswordSchema,
+  type googleAuthSchema,
 } from "./auth.validators.js";
 import type { Role } from "@prisma/client";
 

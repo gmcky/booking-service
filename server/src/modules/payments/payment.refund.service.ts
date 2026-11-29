@@ -372,7 +372,7 @@ export class PaymentRefundService {
     const refundRequestRaw = existingAudit.refundRequest;
     const refundRequest =
       refundRequestRaw && typeof refundRequestRaw === "object" && !Array.isArray(refundRequestRaw)
-        ? (refundRequestRaw as Prisma.JsonObject)
+        ? refundRequestRaw
         : null;
 
     const paymentAmount = payment.amount;

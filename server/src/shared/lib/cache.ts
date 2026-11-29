@@ -51,7 +51,7 @@ function stableStringify(value: unknown): string {
   if (value instanceof Date) return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
   if (value !== null && typeof value === "object") {
-    const sorted = Object.keys(value as object)
+    const sorted = Object.keys(value)
       .sort()
       .map((k) => `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`);
     return `{${sorted.join(",")}}`;
